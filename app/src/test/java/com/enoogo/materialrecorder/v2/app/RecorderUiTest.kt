@@ -1,0 +1,116 @@
+package com.enoogo.materialrecorder.v2.app
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import com.enoogo.materialrecorder.v2.app.home.*
+import com.enoogo.materialrecorder.v2.app.records.*
+import com.enoogo.materialrecorder.v2.app.settings.*
+import com.enoogo.materialrecorder.v2.data.PrefsV2Impl
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import com.enoogo.materialrecorder.v2.theme.AppTheme
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [37], qualifiers = "zh-rCN-w412dp-h892dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RecorderUiTest {
+    private val name = "2026-12-15_16-41-52"
+
+    @Test fun playback() = render("playback", false) {
+        HomeScreen({}, {}, {}, {}, HomeScreenState(
+            waveformState = getTestWaveformData(23000), isShowWaveform = true,
+            startTime = "00:00", endTime = "00:59", time = "00:23", progress = 23f / 59,
+            recordName = name, recordDescription = name, recordFormat = "wav",
+            recordInfo = "5.6 MB · WAV · 48 kHz", showPause = true, showStop = true
+        ), MutableSharedFlow(), {})
+    }
+
+    @Test fun recording() = render("recording", true) {
+        HomeScreen({}, {}, {}, {}, HomeScreenState(
+            waveformState = getTestRecordingWaveformData(15000).copy(
+                waveformData = TEST_WAVEFORM_DATA, waveformDataOffset = 0
+            ), isShowWaveform = true,
+            bottomBarState = BottomBarState.RECORDING, time = "00:15",
+            recordName = androidx.compose.ui.res.stringResource(com.enoogo.materialrecorder.R.string.recording_progress),
+            recordInfo = "WAV · 48 kHz"
+        ), MutableSharedFlow(), {})
+    }
+
+    @Test fun library() = render("library", false) {
+        val entries = listOf(
+            RecordListItem(1, name, "5.6 MB · WAV · 48 kHz", "00:59", 3, true, name, "wav"),
+            RecordListItem(2, "项目会议", "23 MB · WAV · 48 kHz", "04:00", 2, false, "下周录音计划", "wav"),
+            RecordListItem(3, "钢琴练习", "12 MB · WAV · 48 kHz", "02:05", 1, true, "慢速练习", "wav"),
+            RecordListItem(4, "清晨的鸟鸣", "4.8 MB · WAV · 48 kHz", "00:50", 0, false, "", "wav")
+        )
+        RecordsScreen({}, {}, {}, {}, RecordsScreenState(
+            recordsMap = linkedMapOf("今天" to entries.take(2), "昨天" to entries.drop(2))
+        ), null, {}, HomeScreenState(), {})
+    }
+
+    @Test fun settings() = render("settings", true) { activity ->
+        val state = androidx.compose.runtime.remember {
+            SettingsViewModel(
+                PrefsV2Impl(activity), mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                Dispatchers.Unconfined, Dispatchers.Unconfined, activity
+            ).state.value
+        }
+        SettingsScreen({}, {}, {}, state, {})
+    }
+
+    @Test
+    @Config(application = com.enoogo.materialrecorder.ARApplication::class)
+    fun welcome() {
+        Robolectric.buildActivity(HomeActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            check(activity.prefs.isFirstRun)
+            check(activity.getString(com.enoogo.materialrecorder.R.string.app_name) == "Material Recorder")
+            capture(activity, "welcome")
+        }
+    }
+
+    private fun render(name: String, dark: Boolean, content: @Composable (ComponentActivity) -> Unit) {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.setContent {
+                AppTheme(darkTheme = dark) { content(activity) }
+            }
+            capture(activity, name)
+        }
+    }
+
+    private fun capture(activity: ComponentActivity, name: String) {
+        shadowOf(Looper.getMainLooper()).idle()
+        val view = activity.findViewById<View>(android.R.id.content)
+        fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+        view.measure(exact(824), exact(1784))
+        view.layout(0, 0, 824, 1784)
+        val bitmap = Bitmap.createBitmap(824, 1784, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val background = bitmap.getPixel(0, 0)
+        assertNotEquals(0, background)
+        check((0 until 1784).any { bitmap.getPixel(412, it) != background })
+        System.getenv("RECORDER_PREVIEW_DIR")?.let { dir ->
+            File(dir, "$name.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+}
