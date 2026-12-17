@@ -2,7 +2,7 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.0.0/Material-Recorder-1.0.0.apk">下载 1.0.0 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.1.0/Material-Recorder-1.1.0.apk">下载 1.1.0 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
@@ -19,7 +19,7 @@
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.0.0](https://github.com/Enoogo/material-recorder/releases/tag/1.0.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.1.0](https://github.com/Enoogo/material-recorder/releases/tag/1.1.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
@@ -49,7 +49,7 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
 ### 选择描述的保存方式
 
 - **与录音名称相同**。自动采用文件名，不包括扩展名。
-- **使用其他格式**。打开「录音描述格式」，为描述单独选择预设。
+- **使用其他格式**。打开「录音描述格式」，选择预设或点铅笔编辑。名称和描述可以分别组合日期、时间、编号和文字，描述不带扩展名。
 - **只生成文件名**。关闭「自动生成录音描述」，新录音的描述留空。
 - **只在应用内保留描述**。关闭「将描述写入音频文件」。3GP 只支持在应用内保存描述。
 
@@ -58,6 +58,20 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
 </table>
 
 默认会把描述写入支持的音频文件。分享前可以在录音详情里修改或清空描述。已经发出的文件不会随之改变。
+
+## 录音地址
+
+在设置中打开「录音开始时自动获取定位」并允许定位，即可在录音详情中查看地址。默认关闭，应用只在开始录音时请求一次位置。系统无法解析地址时保留经纬度，未及时获得定位时留空，不影响保存录音。
+
+启用定位后，WAV 和 M4A 默认将地址写入独立的录音地点标签，修改描述不会清除它。分享文件时，接收方也可能读到地址。关闭「将地址写入音频文件」后，新录音的地址仅保存在应用内。3GP 只在应用内保留地址。
+
+## 首页波形和片段
+
+打开录音时，波形显示完整时长。双指分开放大，捏合缩小。放大后单指横拖可移到相邻片段，轻点波形或拖动下方进度条可定位。进度条两端对应可见波形的起止时间。
+
+1. 播放或暂停时，点带加号的书签，在红线处打点。再次点击设置第二个点，之后每次点击都会替换最早的点。
+2. 点循环按钮，从两个点中时间较早的一个开始循环。再点一次恢复正常播放。重新打点或跳到区间外也会退出循环。
+3. 点下载按钮，选择保存位置，将两点之间的原速音频另存为 16 位 PCM WAV。无需先开启循环。导出的文件不带原录音的描述或地址。
 
 ## 录制与回放
 

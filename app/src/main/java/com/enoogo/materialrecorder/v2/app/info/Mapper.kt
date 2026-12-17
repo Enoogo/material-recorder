@@ -34,5 +34,6 @@ fun Record.toRecordInfoState(): RecordInfoState {
         amps = adjustWaveformHeights(this.amps),
         authorName = "", //Will be loaded separately.
         description = this.description,
+        address = this.address,
     )
 }

@@ -50,6 +50,9 @@ data class SettingsState(
     //Recording author name tag to be added to each new recording.
     val recordAuthorName: String,
     val autoDescription: Boolean = true,
+    val autoLocation: Boolean = false,
+    val saveLocationToFile: Boolean = true,
+    val descriptionFormats: List<NameFormatItem> = makeNameFormats(),
     val descriptionFormat: NameFormat? = null,
     val saveDescriptionToFile: Boolean = true,
 ) : Parcelable

@@ -248,10 +248,14 @@ fun recordingDescription(
     enabled: Boolean,
     format: NameFormat?,
     timeMills: Long,
-    counter: Long
+    counter: Long,
+    customTokens: List<NameFormatToken> = emptyList(),
 ): String {
     if (!enabled) return ""
-    val tokens = format?.presetTokens() ?: return name
+    val tokens = when (format) {
+        NameFormat.Custom -> customTokens.ifEmpty { return name }
+        else -> format?.presetTokens() ?: return name
+    }
     return tokens.formatRecordName(
         timeMills, counter, if (format == NameFormat.DateTime) Locale.ROOT else Locale.getDefault()
     )

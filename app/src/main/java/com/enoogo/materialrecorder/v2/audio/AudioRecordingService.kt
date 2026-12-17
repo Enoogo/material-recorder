@@ -176,6 +176,8 @@ class AudioRecordingService : Service() {
     lateinit var ioDispatcher: CoroutineDispatcher
 
     private val serviceJob = SupervisorJob()
+    private var location: RecordingLocation? = null
+    private var locationJob: kotlinx.coroutines.Job? = null
     private val serviceScope by lazy { CoroutineScope(ioDispatcher + serviceJob) }
 
     private val notificationHandler = Handler(Looper.getMainLooper())
@@ -668,7 +670,8 @@ class AudioRecordingService : Service() {
                 amps = IntArray(ARApplication.longWaveformSampleCount),
                 description = recordingDescription(
                     actualRecordName, prefs.autoDescription, prefs.descriptionFormat,
-                    recordFile.lastModified(), (prefs.recordCounter - 1).coerceAtLeast(1)
+                    recordFile.lastModified(), (prefs.recordCounter - 1).coerceAtLeast(1),
+                    prefs.customDescriptionFormat
                 ),
             )
             val id = recordsDataSource.insertRecord(record)
@@ -689,6 +692,12 @@ class AudioRecordingService : Service() {
                 // fails before OnStartRecording never gets to reset it.
                 durationMills = 0L,
             )
+
+            locationJob?.cancel()
+            location = if (prefs.autoLocation) RecordingLocation() else null
+            locationJob = location?.let { lookup ->
+                serviceScope.launch { lookup.resolve(applicationContext) }
+            }
 
             // Set before starting, because a recorder can report its failure synchronously.
             isStartingRecording = true
@@ -898,15 +907,21 @@ class AudioRecordingService : Service() {
                             part.copy(name = partName, path = File(file.parentFile, "$partName.${file.extension}").absolutePath)
                         } else original
                     } else original
+                    // Never block saving (or switching parts) on a slow location provider.
+                    locationJob?.cancel()
+                    val address = if (prefs.autoLocation) location?.result().orEmpty() else ""
+                    location = null
                     val output = File(record.path)
                     val info = AudioDecoder.readRecordInfo(output)
                     if (isDescriptionFileWriteSupported(record.format)) {
                         output.writeTags(
                             record.name, prefs.recordAuthorName,
-                            record.description.takeIf { prefs.saveDescriptionToFile }
+                            record.description.takeIf { prefs.saveDescriptionToFile },
+                            address.takeIf { prefs.saveLocationToFile }
                         )
                     }
                     val recordUpdated = record.copy(
+                        address = address,
                         durationMills = info.duration / 1000,
                         format = info.format,
                         size = output.length(),

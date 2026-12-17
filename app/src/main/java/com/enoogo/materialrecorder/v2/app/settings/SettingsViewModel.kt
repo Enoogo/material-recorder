@@ -150,6 +150,9 @@ internal class SettingsViewModel @Inject constructor(
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
             recordAuthorName = prefs.recordAuthorName,
             autoDescription = prefs.autoDescription,
+            autoLocation = prefs.autoLocation,
+            saveLocationToFile = prefs.saveLocationToFile,
+            descriptionFormats = makeNameFormats(prefs.customDescriptionFormat),
             descriptionFormat = prefs.descriptionFormat,
             saveDescriptionToFile = prefs.saveDescriptionToFile,
             selectedAudioSource = prefs.settingAudioSource,
@@ -253,6 +256,8 @@ internal class SettingsViewModel @Inject constructor(
         _state.value = _state.value.copy(
             selectedNameFormat = prefs.settingNamingFormat.toNameFormatItem(customTokens),
             nameFormats = makeNameFormats(customTokens),
+            descriptionFormats = makeNameFormats(prefs.customDescriptionFormat),
+            descriptionFormat = prefs.descriptionFormat,
             saveDescriptionToFile = prefs.saveDescriptionToFile,
         )
     }
@@ -435,6 +440,14 @@ internal class SettingsViewModel @Inject constructor(
             is SettingsScreenAction.SelectChannelCount -> selectChannelCount(action.value)
             is SettingsScreenAction.SetMaxRecordingDuration -> setMaxRecordingDuration(action.durationMinutes)
             is SettingsScreenAction.SetAudioSource -> setAudioSource(action.audioSource)
+            is SettingsScreenAction.SetAutoLocation -> {
+                prefs.autoLocation = action.enabled
+                _state.value = _state.value.copy(autoLocation = action.enabled)
+            }
+            is SettingsScreenAction.SetWriteLocation -> {
+                prefs.saveLocationToFile = action.enabled
+                _state.value = _state.value.copy(saveLocationToFile = action.enabled)
+            }
             is SettingsScreenAction.SetAutoDescription -> {
                 prefs.autoDescription = action.enabled
                 _state.value = _state.value.copy(autoDescription = action.enabled)
@@ -505,6 +518,8 @@ internal sealed class SettingsScreenAction {
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
     data class SetMaxRecordingDuration(val durationMinutes: Int) : SettingsScreenAction()
     data class SetAudioSource(val audioSource: AudioSource) : SettingsScreenAction()
+    data class SetAutoLocation(val enabled: Boolean) : SettingsScreenAction()
+    data class SetWriteLocation(val enabled: Boolean) : SettingsScreenAction()
     data class SetAutoDescription(val enabled: Boolean) : SettingsScreenAction()
     data class SetDescriptionFormat(val format: NameFormat?) : SettingsScreenAction()
     data class SetWriteDescription(val enabled: Boolean) : SettingsScreenAction()

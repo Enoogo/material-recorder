@@ -69,6 +69,7 @@ import com.enoogo.materialrecorder.v2.audio.isOutOfSpace
 import com.enoogo.materialrecorder.v2.audio.RecordingServiceState
 import com.enoogo.materialrecorder.v2.audio.RecordingState
 import com.enoogo.materialrecorder.v2.audio.readDescription
+import com.enoogo.materialrecorder.v2.audio.readRecordingAddress
 import com.enoogo.materialrecorder.v2.data.FileDataSource
 import com.enoogo.materialrecorder.v2.data.PrefsV2
 import com.enoogo.materialrecorder.v2.data.RecordsDataSource
@@ -142,7 +143,7 @@ class HomeViewModel @Inject constructor(
                         if (recordId < 0) return@launch
                         // Only update UI if the decoded record is still the active record
                         if (prefs.activeRecordId == recordId) {
-                            updateState()
+                            updateState(resetPlayProgress = false)
                         }
                     }
                 }
@@ -483,6 +484,7 @@ class HomeViewModel @Inject constructor(
 
             override fun onStopPlay() {
                 _state.value = _state.value.copy(
+                    looping = false,
                     showPause = false,
                     showStop = false,
                 )
@@ -490,6 +492,7 @@ class HomeViewModel @Inject constructor(
             }
 
             override fun onError(throwable: AppException) {
+                if (_state.value.looping) disableLoop()
                 Timber.e(throwable)
                 handleError(throwable)
             }
@@ -647,14 +650,19 @@ class HomeViewModel @Inject constructor(
                 null
             }
             withContext(mainDispatcher) {
+                val changed = _state.value.recordId != activeRecord.id
+                if (changed && _state.value.looping) audioPlayer.setLoop(null)
                 _state.value = _state.value.copy(
+                    recordId = activeRecord.id,
+                    markers = if (changed) ClipMarkers() else _state.value.markers,
+                    looping = !changed && _state.value.looping,
                     waveformState = _state.value.waveformState.copy(
                         widthScale = calculateScale(
                             activeRecord.durationMills,
                             defaultWidthScale = AppConstantsV2.DEFAULT_WIDTH_SCALE
                         ),
                         durationMills = activeRecord.durationMills,
-                        progressMills = if (resetPlayProgress) 0L else _state.value.waveformState.progressMills,
+                        progressMills = if (resetPlayProgress || changed && !audioPlayer.isPlaying()) 0L else _state.value.waveformState.progressMills,
                         waveformData = adjustWaveformHeights(activeRecord.amps),
                         durationSample = activeRecord.amps.size,
                         gridStepMills = calculateGridStep(activeRecord.durationMills),
@@ -813,6 +821,7 @@ class HomeViewModel @Inject constructor(
                             isMovedToRecycle = false,
                             amps = IntArray(ARApplication.longWaveformSampleCount),
                             description = importedDescription,
+                            address = newFile.readRecordingAddress(),
                         )
                         val id = recordsDataSource.insertRecord(record)
                         withContext(mainDispatcher) {
@@ -1091,7 +1100,51 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private fun disableLoop() {
+        audioPlayer.setLoop(null)
+        _state.value = _state.value.copy(looping = false)
+    }
+
+    private fun toggleLoop() {
+        val range = _state.value.markers.range ?: return
+        if (_state.value.looping) {
+            disableLoop()
+            return
+        }
+        moveAnimator?.cancel()
+        audioPlayer.setLoop(range)
+        _state.value = _state.value.copy(looping = true)
+        handleSeekProgress(range.first)
+        if (!audioPlayer.isPlaying()) viewModelScope.launch(ioDispatcher) { handlePlayClick() }
+    }
+
+    private fun exportClip(uri: Uri) {
+        val state = _state.value
+        val range = state.markers.range ?: return
+        if (state.exporting) return
+        _state.value = state.copy(exporting = true)
+        viewModelScope.launch {
+            try {
+                withContext(ioDispatcher) {
+                    val record = requireNotNull(recordsDataSource.getRecord(state.recordId))
+                    com.enoogo.materialrecorder.v2.audio.exportWavClip(
+                        getApplication<Application>(), record.path, range, uri
+                    )
+                }
+                showInfoMessage(R.string.clip_saved)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                Timber.e(failure, "Clip export failed")
+                showInfoMessage(R.string.clip_failed)
+            } finally {
+                _state.value = _state.value.copy(exporting = false)
+            }
+        }
+    }
+
     fun handleSeekStart() {
+        moveAnimator?.cancel()
         _state.value = _state.value.copy(
             isSeek = true
         )
@@ -1108,6 +1161,9 @@ class HomeViewModel @Inject constructor(
     }
 
     fun handleSeekEnd(mills: Long) {
+        moveAnimator?.cancel()
+        val range = _state.value.markers.range
+        if (_state.value.looping && range != null && mills !in range.first until range.last) disableLoop()
         _state.value = _state.value.copy(
             time = TimeUtils.formatTimeIntervalHourMinSec2(mills),
             progress = millsToProgress(mills, _state.value.waveformState.durationMills),
@@ -1307,6 +1363,14 @@ class HomeViewModel @Inject constructor(
                     handlePlayClick()
                 }
             }
+            HomeScreenAction.MarkPosition -> {
+                if (_state.value.looping) disableLoop()
+                val state = _state.value
+                val time = state.waveformState.progressMills.coerceIn(0, state.waveformState.durationMills)
+                _state.value = state.copy(markers = state.markers.add(time))
+            }
+            HomeScreenAction.ToggleLoop -> toggleLoop()
+            is HomeScreenAction.ExportClip -> exportClip(action.uri)
             HomeScreenAction.OnStopClick -> handlePlaybackStopClick()
             is HomeScreenAction.OnPlaybackSpeedClick -> handlePlaybackSpeedClick(action.speed)
             //Recording
@@ -1497,6 +1561,10 @@ class HomeViewModel @Inject constructor(
 
 
 data class HomeScreenState(
+    val recordId: Long = -1,
+    val markers: ClipMarkers = ClipMarkers(),
+    val looping: Boolean = false,
+    val exporting: Boolean = false,
     val waveformState: WaveformState = WaveformState(),
     val startTime: String = "",
     val endTime: String = "",
@@ -1580,6 +1648,9 @@ sealed class HomeScreenAction {
     data object OnSeekStart : HomeScreenAction()
     data object OnPlayClick : HomeScreenAction()
     data object OnPauseClick : HomeScreenAction()
+    data object MarkPosition : HomeScreenAction()
+    data object ToggleLoop : HomeScreenAction()
+    data class ExportClip(val uri: Uri) : HomeScreenAction()
     data object OnStopClick : HomeScreenAction()
     data class OnPlaybackSpeedClick(val speed: PlaybackSpeed) : HomeScreenAction()
     /**

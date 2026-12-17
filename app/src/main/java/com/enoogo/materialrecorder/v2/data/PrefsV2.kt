@@ -36,6 +36,9 @@ interface PrefsV2 {
     var askToRenameAfterRecordingStopped: Boolean
 
     /** Last chosen state of the "Also save to audio file" checkbox in the description dialog. */
+    var customDescriptionFormat: List<NameFormatToken>
+    var autoLocation: Boolean
+    var saveLocationToFile: Boolean
     var autoDescription: Boolean
     /** Null follows the final file name, including collision and segment suffixes. */
     var descriptionFormat: NameFormat?

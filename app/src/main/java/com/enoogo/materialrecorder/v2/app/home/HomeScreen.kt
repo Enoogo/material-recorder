@@ -349,44 +349,31 @@ internal fun HomeScreen(
             }
         }
     }
+    val wave = uiState.waveformState
+    val viewport = remember(uiState.recordId, wave.durationMills) {
+        mutableStateOf(PlaybackWindow(wave.durationMills.coerceAtLeast(0)))
+    }
+    val visible = viewport.value.follow(wave.progressMills)
+    androidx.compose.runtime.SideEffect { viewport.value = visible }
+    val playingRecord = !uiState.isRecording() && uiState.isShowWaveform
     val waveformPanel: @Composable (waveformHeight: Dp) -> Unit = { waveformHeight ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (uiState.isShowLoadingProgress) {
                 //Show nothing because of progress takes very short period of time
             } else if (uiState.isShowWaveform) {
-                WaveformComposeView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(waveformHeight),
-                    state = uiState.waveformState,
-                    showTimeline = true,
-                    onSeekStart = {
-                        onAction(HomeScreenAction.OnSeekStart)
-                    },
-                    onSeekProgress = { mills ->
-                        onAction(HomeScreenAction.OnSeekProgress(mills))
-                    },
-                    onSeekEnd = { mills ->
-                        onAction(HomeScreenAction.OnSeekEnd(mills))
-                    }
-                )
-                if (!uiState.isRecording()) {
-                    PlayPanel(
-                        // Wraps its content on purpose: the panel keeps a constant width and is
-                        // centered by the parent, so the play controls stay put as playback starts.
-                        modifier = Modifier
-                            .wrapContentSize()
-                            .padding(8.dp, 8.dp),
-                        showPause = uiState.showPause,
-                        showStop = uiState.showStop,
-                        selectedSpeed = uiState.playbackSpeed,
-                        onPlayClick = { onAction(HomeScreenAction.OnPlayClick) },
-                        onStopClick = { onAction(HomeScreenAction.OnStopClick) },
-                        onPauseClick = { onAction(HomeScreenAction.OnPauseClick) },
-                        onPlaybackSpeedClick = {
-                            onAction(HomeScreenAction.OnPlaybackSpeedClick(it))
-                        }
+                val modifier = Modifier.fillMaxWidth().height(waveformHeight)
+                if (uiState.isRecording()) {
+                    WaveformComposeView(
+                        modifier = modifier,
+                        state = wave,
+                        showTimeline = true,
+                        onSeekStart = { onAction(HomeScreenAction.OnSeekStart) },
+                        onSeekProgress = { onAction(HomeScreenAction.OnSeekProgress(it)) },
+                        onSeekEnd = { onAction(HomeScreenAction.OnSeekEnd(it)) }
                     )
+                } else {
+                    PlaybackWaveform(modifier, uiState, visible, { viewport.value = it }, onAction)
+                    HomePlaybackControls(uiState, onAction)
                 }
             } else {
                 val waveformPainter = rememberSafePainterResource(R.drawable.waveform)
@@ -406,21 +393,28 @@ internal fun HomeScreen(
             uiState.recordName,
             uiState.recordDescription,
             uiState.recordInfo,
-            uiState.time,
-            uiState.startTime,
-            uiState.endTime,
-            uiState.progress,
-            !uiState.isRecording() && uiState.isShowWaveform,
-            !uiState.isRecording() && uiState.isShowWaveform,
+            when {
+                !playingRecord -> uiState.time
+                visible.span < visible.duration -> visible.preciseLabel(wave.progressMills)
+                else -> TimeUtils.formatTimeIntervalHourMinSec2(wave.progressMills)
+            },
+            if (playingRecord) visible.label(visible.start) else uiState.startTime,
+            if (playingRecord) visible.label(visible.end) else uiState.endTime,
+            visible.fraction(wave.progressMills),
+            playingRecord,
+            playingRecord,
             onRenameClick = { showRenameDialog.value = true },
             onDescriptionClick = { onAction(HomeScreenAction.ShowDescriptionDialog) },
-            onProgressChange = { onAction(HomeScreenAction.OnProgressBarStateChange(it)) }
+            onProgressChange = { onAction(HomeScreenAction.OnSeekEnd(visible.time(it))) }
         )
     }
     val bottomBar: @Composable () -> Unit = {
         BottomBar(
             onSettingsClick = { showSettingsScreen() },
-            onRecordsListClick = { showRecordsScreen() },
+            onRecordsListClick = {
+                if (uiState.looping) onAction(HomeScreenAction.ToggleLoop)
+                showRecordsScreen()
+            },
             onStartRecordingClick = handleRecordButtonClick,
             onPauseRecordingClick = { onAction(HomeScreenAction.OnPauseRecordingClick) },
             onResumeRecordingClick = { onAction(HomeScreenAction.OnResumeRecordingClick) },

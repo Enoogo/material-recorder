@@ -39,6 +39,7 @@ interface PlayerContractNew {
 		fun pause()
 		fun unpause()
 		fun seek(mills: Long)
+		fun setLoop(range: LongRange?) {}
 		fun stop()
 		fun release()
 		fun getPauseTime(): Long

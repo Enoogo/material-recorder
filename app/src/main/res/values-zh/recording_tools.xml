@@ -1,0 +1,12 @@
+<resources>
+    <string name="mark_position">标记当前播放位置</string>
+    <string name="repeat_selection">循环播放选区</string>
+    <string name="export_selection">导出选区为 WAV</string>
+    <string name="clip_saved">音频片段已保存</string>
+    <string name="clip_failed">导出失败，请检查音频格式和剩余空间</string>
+    <string name="record_address">录音地址</string>
+    <string name="auto_location">录音开始时自动获取定位</string>
+    <string name="embed_address">将地址写入音频文件</string>
+    <string name="address_app_only">3GP 地址仅保存在应用内</string>
+    <string name="location_permission_needed">需要允许定位权限才能获取录音地址</string>
+</resources>

@@ -39,6 +39,26 @@ class NameFormatConstructorViewModelTest {
         prefs = mockk(relaxed = true)
     }
 
+    @Test
+    fun descriptionTemplateIsIndependentOfFileName() {
+        val settings = com.enoogo.materialrecorder.v2.data.PrefsV2Impl(
+            org.robolectric.RuntimeEnvironment.getApplication()
+        )
+        val name = settings.settingNamingFormat
+        val vm = NameFormatConstructorViewModel(settings)
+        vm.initialize(true)
+        vm.onAction(NameFormatConstructorAction.ClearTokens)
+        vm.onAction(NameFormatConstructorAction.AddToken(NameFormatToken(NameFormatTokenType.Text, "采访")))
+        vm.onAction(NameFormatConstructorAction.Save)
+        assertEquals(name, settings.settingNamingFormat)
+        assertEquals("采访", com.enoogo.materialrecorder.v2.data.model.recordingDescription(
+            "name", true, settings.descriptionFormat, 0, 1, settings.customDescriptionFormat
+        ))
+        val reopened = NameFormatConstructorViewModel(settings)
+        reopened.initialize(true)
+        assertEquals("采访", reopened.state.value.preview)
+    }
+
     private fun viewModelWithTokens(vararg types: NameFormatTokenType): NameFormatConstructorViewModel {
         val viewModel = NameFormatConstructorViewModel(prefs)
         types.forEach {

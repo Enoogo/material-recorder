@@ -19,7 +19,6 @@ package com.enoogo.materialrecorder.v2.app.settings
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalUriHandler
-import com.enoogo.materialrecorder.v2.data.model.NameFormat
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.FilterChip
@@ -412,7 +411,7 @@ fun ChipsPanelPreview() {
 internal fun RecordingLabels(
     state: SettingsState,
     onAction: (SettingsScreenAction) -> Unit,
-    editName: () -> Unit
+    editFormat: (Boolean) -> Unit
 ) {
     val format = state.recordingSettings.firstOrNull { it.recordingFormat.isSelected }?.recordingFormat?.value
     val extension = format?.value?.let { ".$it" }.orEmpty()
@@ -422,19 +421,20 @@ internal fun RecordingLabels(
         value = state.selectedNameFormat.nameText + extension,
         choices = state.nameFormats.map { it.nameText + extension },
         select = { onAction(SettingsScreenAction.SetNameFormat(state.nameFormats[it])) },
-        edit = editName
+        edit = { editFormat(false) }
     )
     SettingsItemCheckBox(state.autoDescription, stringResource(R.string.auto_description),
         R.drawable.ic_description, { onAction(SettingsScreenAction.SetAutoDescription(it)) })
     if (state.autoDescription) {
-        val presets = state.nameFormats.filter { it.nameFormat != NameFormat.Custom }
+        val presets = state.descriptionFormats
         val follow = stringResource(R.string.follow_record_name)
         FormatSetting(
             title = stringResource(R.string.description_format),
             icon = R.drawable.ic_rename_prompt,
             value = presets.find { it.nameFormat == state.descriptionFormat }?.nameText ?: follow,
             choices = listOf(follow) + presets.map { it.nameText },
-            select = { onAction(SettingsScreenAction.SetDescriptionFormat(presets.getOrNull(it - 1)?.nameFormat)) }
+            select = { onAction(SettingsScreenAction.SetDescriptionFormat(presets.getOrNull(it - 1)?.nameFormat)) },
+            edit = { editFormat(true) }
         )
         val supported = format != RecordingFormat.ThreeGp
         SettingsItemCheckBox(
@@ -445,6 +445,7 @@ internal fun RecordingLabels(
             enabled = supported
         )
     }
+    LocationSettings(state, format != RecordingFormat.ThreeGp, onAction)
 }
 
 @Composable
@@ -463,7 +464,7 @@ private fun FormatSetting(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_arrow_down), null)
                     if (edit != null) IconButton(onClick = edit) {
-                        Icon(painterResource(R.drawable.ic_pencil), stringResource(R.string.name_format_edit))
+                        Icon(painterResource(R.drawable.ic_pencil), title)
                     }
                 }
             }

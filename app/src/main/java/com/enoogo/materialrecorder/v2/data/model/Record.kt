@@ -36,6 +36,7 @@ data class Record(
     val amps: IntArray,
     /** Optional user-provided description stored as COMMENT tag in the audio file metadata. */
     val description: String,
+    val address: String = "",
 ) {
 
     @SuppressWarnings("CyclomaticComplexMethod")
@@ -61,7 +62,7 @@ data class Record(
         if (isWaveformProcessed != other.isWaveformProcessed) return false
         if (isMovedToRecycle != other.isMovedToRecycle) return false
         if (!amps.contentEquals(other.amps)) return false
-        return description == other.description
+        return address == other.address && description == other.description
     }
 
     override fun hashCode(): Int {
@@ -81,6 +82,7 @@ data class Record(
         result = 31 * result + isWaveformProcessed.hashCode()
         result = 31 * result + isMovedToRecycle.hashCode()
         result = 31 * result + amps.contentHashCode()
+        result = 31 * result + address.hashCode()
         result = 31 * result + description.hashCode()
         return result
     }

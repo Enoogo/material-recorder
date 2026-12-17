@@ -71,7 +71,7 @@ import timber.log.Timber
 internal fun WelcomeSetupSettingsScreen(
     onPopBackStack: () -> Unit,
     onApplySettings: () -> Unit,
-    showNameFormatConstructorScreen: () -> Unit,
+    showNameFormatConstructorScreen: (description: Boolean) -> Unit,
     uiState: SettingsState,
     onAction: (SettingsScreenAction) -> Unit,
 ) {

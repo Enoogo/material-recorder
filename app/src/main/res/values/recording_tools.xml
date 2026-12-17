@@ -1,0 +1,12 @@
+<resources>
+    <string name="mark_position">Mark playback position</string>
+    <string name="repeat_selection">Loop selection</string>
+    <string name="export_selection">Export selection as WAV</string>
+    <string name="clip_saved">Audio clip saved</string>
+    <string name="clip_failed">Could not export clip. Check format and free space.</string>
+    <string name="record_address">Recording location</string>
+    <string name="auto_location">Get location when recording starts</string>
+    <string name="embed_address">Save location in the audio file</string>
+    <string name="address_app_only">Location stays in the app for 3GP</string>
+    <string name="location_permission_needed">Allow location access to record addresses</string>
+</resources>

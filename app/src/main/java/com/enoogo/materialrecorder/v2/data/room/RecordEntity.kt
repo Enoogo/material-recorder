@@ -41,6 +41,7 @@ data class RecordEntity(
     @ColumnInfo(name = "isMovedToRecycle") val isMovedToRecycle: Boolean,
     @ColumnInfo(name = "amps") val amps: IntArray,
     @ColumnInfo(name = "description", defaultValue = "") val description: String = "",
+    @ColumnInfo(name = "address", defaultValue = "") val address: String = "",
 ) {
 
     override fun equals(other: Any?): Boolean {
@@ -65,7 +66,7 @@ data class RecordEntity(
         if (isWaveformProcessed != other.isWaveformProcessed) return false
         if (isMovedToRecycle != other.isMovedToRecycle) return false
         if (!amps.contentEquals(other.amps)) return false
-        return description == other.description
+        return address == other.address && description == other.description
     }
 
     override fun hashCode(): Int {
@@ -85,6 +86,7 @@ data class RecordEntity(
         result = 31 * result + isWaveformProcessed.hashCode()
         result = 31 * result + isMovedToRecycle.hashCode()
         result = 31 * result + amps.contentHashCode()
+        result = 31 * result + address.hashCode()
         result = 31 * result + description.hashCode()
         return result
     }

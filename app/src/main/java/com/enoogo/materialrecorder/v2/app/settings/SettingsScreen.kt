@@ -70,7 +70,7 @@ import androidx.compose.ui.platform.LocalResources
 internal fun SettingsScreen(
     onPopBackStack: () -> Unit,
     showDeletedRecordsScreen: () -> Unit,
-    showNameFormatConstructorScreen: () -> Unit,
+    showNameFormatConstructorScreen: (description: Boolean) -> Unit,
     uiState: SettingsState,
     onAction: (SettingsScreenAction) -> Unit,
 ) {

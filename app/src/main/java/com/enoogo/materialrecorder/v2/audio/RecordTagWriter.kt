@@ -32,6 +32,7 @@ fun File.writeTags(
     recordName: String,
     authorName: String = DefaultValues.DEFAULT_RECORD_AUTHOR_NAME,
     description: String? = null,
+    address: String? = null,
 ) {
     try {
         val audioFile = AudioFileIO.read(this)
@@ -39,6 +40,10 @@ fun File.writeTags(
         tag.setField(FieldKey.ARTIST, authorName)
         tag.setField(FieldKey.TITLE, recordName)
         if (!description.isNullOrBlank()) tag.setField(FieldKey.COMMENT, description)
+        if (!address.isNullOrBlank()) {
+            runCatching { tag.setField(FieldKey.RECORDINGLOCATION, address) }
+                .onFailure { Timber.w(it, "Recording location tag unsupported") }
+        }
         AudioFileIO.write(audioFile)
         Timber.d("Tags written successfully for file: ${name}, title: $recordName, artist: $authorName")
     } catch (e: Exception) {

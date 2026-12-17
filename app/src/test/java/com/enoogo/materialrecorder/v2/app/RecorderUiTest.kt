@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
+import android.view.MotionEvent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -32,12 +35,57 @@ import java.io.File
 class RecorderUiTest {
     private val name = "2026-12-15_16-41-52"
 
+    @Test fun pinchChangesWindowWithoutSeeking() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            var window = PlaybackWindow(60000)
+            val actions = mutableListOf<HomeScreenAction>()
+            activity.setContent {
+                AppTheme(darkTheme = false) {
+                    PlaybackWaveform(Modifier.fillMaxSize(), HomeScreenState(
+                        waveformState = getTestWaveformData(30000)
+                    ), window, { window = it }, { actions.add(it) })
+                }
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            val view = activity.findViewById<View>(android.R.id.content)
+            val start = android.os.SystemClock.uptimeMillis()
+            var time = start
+            fun touch(action: Int, vararg xs: Float) {
+                val props = Array(xs.size) { i -> MotionEvent.PointerProperties().apply {
+                    id = i
+                    toolType = MotionEvent.TOOL_TYPE_FINGER
+                } }
+                val coords = Array(xs.size) { i -> MotionEvent.PointerCoords().apply {
+                    x = xs[i]
+                    y = 300f
+                    pressure = 1f
+                } }
+                val event = MotionEvent.obtain(start, time, action, xs.size, props, coords,
+                    0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+                time += 16
+            }
+            touch(MotionEvent.ACTION_DOWN, 300f)
+            touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 300f, 500f)
+            touch(MotionEvent.ACTION_MOVE, 200f, 600f)
+            check(window.span == 30000L) { window.toString() }
+            touch(MotionEvent.ACTION_MOVE, 300f, 500f)
+            touch(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 300f, 500f)
+            touch(MotionEvent.ACTION_UP, 300f)
+            check(window.span == 60000L)
+            check(actions.isEmpty())
+        }
+    }
+
     @Test fun playback() = render("playback", false) {
         HomeScreen({}, {}, {}, {}, HomeScreenState(
             waveformState = getTestWaveformData(23000), isShowWaveform = true,
             startTime = "00:00", endTime = "00:59", time = "00:23", progress = 23f / 59,
             recordName = name, recordDescription = name, recordFormat = "wav",
-            recordInfo = "5.6 MB · WAV · 48 kHz", showPause = true, showStop = true
+            recordInfo = "5.6 MB · WAV · 48 kHz", showPause = true, showStop = true,
+            markers = com.enoogo.materialrecorder.v2.app.home.ClipMarkers(12500, 37500), looping = true
         ), MutableSharedFlow(), {})
     }
 

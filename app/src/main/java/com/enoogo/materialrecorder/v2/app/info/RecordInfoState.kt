@@ -36,6 +36,7 @@ data class RecordInfoState(
     val amps: @RawValue IntArray,
     val authorName: String = "",
     val description: String = "",
+    val address: String = "",
 ) : Parcelable {
 
     val nameWithExtension: String
@@ -56,6 +57,7 @@ data class RecordInfoState(
         if (channelCount != other.channelCount) return false
         if (bitrate != other.bitrate) return false
         if (authorName != other.authorName) return false
+        if (address != other.address) return false
         if (description != other.description) return false
         return amps.contentEquals(other.amps)
     }
@@ -72,6 +74,7 @@ data class RecordInfoState(
         result = 31 * result + channelCount
         result = 31 * result + bitrate
         result = 31 * result + authorName.hashCode()
+        result = 31 * result + address.hashCode()
         result = 31 * result + description.hashCode()
         result = 31 * result + amps.contentHashCode()
         return result

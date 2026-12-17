@@ -255,7 +255,7 @@ fun PlayPanelPreview() {
  * it is faded out and takes no clicks and no accessibility focus.
  */
 @Composable
-private fun PlaybackSpeedMenu(
+internal fun PlaybackSpeedMenu(
     selectedSpeed: PlaybackSpeed,
     onSpeedClick: (PlaybackSpeed) -> Unit,
     alpha: Float,
@@ -539,8 +539,9 @@ fun TimePanel(
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                modifier = Modifier
-                    .wrapContentSize(),
+                modifier = Modifier.weight(8f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 text = recordInfo,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

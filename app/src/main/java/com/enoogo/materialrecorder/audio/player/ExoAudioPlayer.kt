@@ -99,7 +99,44 @@ class ExoAudioPlayer(
 
 	private var isReleased = false
 
+	// UI, service and pause state always use absolute time. Only ExoPlayer sees clip-relative time.
+	private var loop: LongRange? = null
+	private val offset get() = loop?.first ?: 0L
+
+	private fun mediaItem(uri: Uri): MediaItem {
+		val range = loop ?: return MediaItem.fromUri(uri)
+		return MediaItem.Builder().setUri(uri).setClippingConfiguration(
+			MediaItem.ClippingConfiguration.Builder()
+				.setStartPositionMs(range.first)
+				.setEndPositionMs(range.last)
+				.build()
+		).build()
+	}
+
+	override fun setLoop(range: LongRange?) {
+		runOnPlayerThread {
+			if (range == loop) return@runOnPlayerThread
+			val position = if (isPlaying()) currentPositionMills() else pauseTimeMills
+			val target = range?.first ?: position
+			loop = range
+			exoPlayer.repeatMode = if (range == null) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+			prevPosMills = 0
+			pauseTimeMills = target
+			resetPositionInterpolation()
+			val uri = exoPlayer.currentMediaItem?.localConfiguration?.uri ?: return@runOnPlayerThread
+			exoPlayer.setMediaItem(mediaItem(uri), target - offset)
+			exoPlayer.prepare()
+		}
+	}
+
 	private val playerListener = object : Player.Listener {
+		override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+			if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+				prevPosMills = 0
+				resetPositionInterpolation()
+			}
+		}
+
 		override fun onPlaybackStateChanged(playbackState: Int) {
 			when (playbackState) {
 				Player.STATE_READY -> if (isPreparing) {
@@ -196,7 +233,7 @@ class ExoAudioPlayer(
 				playerState = PlayerState.STOPPED
 				isPreparing = true
 				preparingPath = filePath
-				exoPlayer.setMediaItem(MediaItem.fromUri(uri), pauseTimeMills)
+				exoPlayer.setMediaItem(mediaItem(uri), (pauseTimeMills - offset).coerceAtLeast(0))
 				exoPlayer.setPlaybackSpeed(playbackSpeed)
 				exoPlayer.playWhenReady = true
 				exoPlayer.prepare()
@@ -220,7 +257,7 @@ class ExoAudioPlayer(
 			prevPosMills = 0
 			resetPositionInterpolation()
 			if (playerState == PlayerState.PLAYING || playerState == PlayerState.PAUSED) {
-				exoPlayer.seekTo(mills)
+				exoPlayer.seekTo((mills - offset).coerceAtLeast(0))
 				onSeek(mills)
 			}
 		}
@@ -247,7 +284,7 @@ class ExoAudioPlayer(
 	override fun unpause() {
 		runOnPlayerThread {
 			if (playerState == PlayerState.PAUSED) {
-				exoPlayer.seekTo(pauseTimeMills)
+				exoPlayer.seekTo((pauseTimeMills - offset).coerceAtLeast(0))
 				exoPlayer.setPlaybackSpeed(playbackSpeed)
 				exoPlayer.play()
 				resetPositionInterpolation()
@@ -266,6 +303,8 @@ class ExoAudioPlayer(
 			preparingPath = null
 			exoPlayer.stop()
 			exoPlayer.clearMediaItems()
+			loop = null
+			exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 			playerState = PlayerState.STOPPED
 			pauseTimeMills = 0
 			prevPosMills = 0
@@ -282,6 +321,8 @@ class ExoAudioPlayer(
 			preparingPath = null
 			exoPlayer.stop()
 			exoPlayer.clearMediaItems()
+			loop = null
+			exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 			playerState = PlayerState.STOPPED
 			pauseTimeMills = 0
 			prevPosMills = 0
@@ -393,10 +434,10 @@ class ExoAudioPlayer(
 			anchorPosMills = raw
 			anchorRealtimeMills = now
 		}
-		if (!isRendering) return raw
+		if (!isRendering) return raw + offset
 		val interpolated = anchorPosMills + ((now - anchorRealtimeMills) * playbackSpeed).toLong()
 		val durationMills = exoPlayer.duration
-		return if (durationMills == C.TIME_UNSET) {
+		return offset + if (durationMills == C.TIME_UNSET) {
 			interpolated
 		} else {
 			interpolated.coerceAtMost(durationMills)

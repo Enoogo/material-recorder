@@ -169,21 +169,23 @@ fun RecorderNavigationGraph(
                 }, showDeletedRecordsScreen = {
                     navController.navigateFrom(entry, Routes.DELETED_RECORDS_SCREEN)
                 }, showNameFormatConstructorScreen = {
-                    navController.navigateFrom(entry, Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN)
+                    navController.navigateFrom(entry, Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN + "/$it")
                 }, uiState = settingsViewModel.state.value,
                 onAction = {
                     settingsViewModel.onAction(it)
                 }
             )
         }
-        composable(Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN) { entry ->
+        composable(Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN + "/{description}") { entry ->
+            val description = entry.arguments?.getString("description").toBoolean()
             val nameFormatViewModel: NameFormatConstructorViewModel = hiltViewModel()
             LaunchedEffect(Unit) {
-                nameFormatViewModel.onAction(NameFormatConstructorAction.InitScreen)
+                nameFormatViewModel.initialize(description)
             }
             NameFormatConstructorScreen(
                 onPopBackStack = { navController.popBackStackFrom(entry) },
                 uiState = nameFormatViewModel.state.value,
+                description = description,
                 onAction = { nameFormatViewModel.onAction(it) },
             )
         }
@@ -201,7 +203,7 @@ fun RecorderNavigationGraph(
                         popUpTo(0)
                     }
                 }, showNameFormatConstructorScreen = {
-                    navController.navigateFrom(entry, Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN)
+                    navController.navigateFrom(entry, Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN + "/$it")
                 }, uiState = settingsViewModel.state.value,
                     onAction = { settingsViewModel.onAction(it) }
             )

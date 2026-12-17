@@ -56,3 +56,8 @@ fun File.readDescription(): String {
     }
 }
 
+fun File.readRecordingAddress(): String = try {
+    AudioFileIO.read(this).tag?.getFirst(FieldKey.RECORDINGLOCATION).orEmpty()
+} catch (_: Exception) {
+    ""
+}

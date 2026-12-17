@@ -104,6 +104,18 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
             }
         }
 
+    override var customDescriptionFormat: List<NameFormatToken>
+        get() = sharedPreferences.getString("description_tokens", null)?.convertToNameFormatTokens().orEmpty()
+        set(value) = sharedPreferences.edit { putString("description_tokens", value.serialize()) }
+
+    override var autoLocation: Boolean
+        get() = sharedPreferences.getBoolean("auto_location", false)
+        set(value) = sharedPreferences.edit { putBoolean("auto_location", value) }
+
+    override var saveLocationToFile: Boolean
+        get() = sharedPreferences.getBoolean("embed_location", true)
+        set(value) = sharedPreferences.edit { putBoolean("embed_location", value) }
+
     override var autoDescription: Boolean
         get() = sharedPreferences.getBoolean("auto_description", true)
         set(value) = sharedPreferences.edit { putBoolean("auto_description", value) }

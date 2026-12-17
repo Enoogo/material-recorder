@@ -56,6 +56,13 @@ internal class NameFormatConstructorViewModel @Inject constructor(
 
     val state: State<NameFormatConstructorState> = _state
 
+    private var editingDescription = false
+
+    fun initialize(description: Boolean) {
+        editingDescription = description
+        initScreen()
+    }
+
     fun onAction(action: NameFormatConstructorAction) {
         when (action) {
             NameFormatConstructorAction.InitScreen -> initScreen()
@@ -73,8 +80,11 @@ internal class NameFormatConstructorViewModel @Inject constructor(
      * rather than starting from an empty screen.
      */
     private fun initScreen() {
-        val format = prefs.settingNamingFormat
-        updateTokens(format.presetTokens() ?: prefs.customNameFormat)
+        val description = if (editingDescription) prefs.descriptionFormat else null
+        val format = description ?: prefs.settingNamingFormat
+        updateTokens(format.presetTokens() ?: if (description == NameFormat.Custom) {
+            prefs.customDescriptionFormat
+        } else prefs.customNameFormat)
     }
 
     private fun addToken(token: NameFormatToken) {
@@ -125,6 +135,7 @@ internal class NameFormatConstructorViewModel @Inject constructor(
      */
     private fun List<NameFormatToken>.toPreview(): String {
         if (isEmpty()) return ""
+        if (editingDescription) return formatRecordName(counter = prefs.recordCounter)
         val name = FileUtil.removeUnallowedSignsFromName(
             formatRecordName(counter = prefs.recordCounter)
         )
@@ -139,7 +150,10 @@ internal class NameFormatConstructorViewModel @Inject constructor(
         val tokens = _state.value.tokens
         if (tokens.isEmpty()) return
         val preset = tokens.matchingPreset()
-        if (preset != null) {
+        if (editingDescription) {
+            prefs.customDescriptionFormat = if (preset == null) tokens else emptyList()
+            prefs.descriptionFormat = preset ?: NameFormat.Custom
+        } else if (preset != null) {
             prefs.customNameFormat = emptyList()
             prefs.settingNamingFormat = preset
         } else {

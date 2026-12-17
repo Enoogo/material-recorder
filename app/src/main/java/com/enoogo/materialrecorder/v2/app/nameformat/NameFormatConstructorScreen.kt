@@ -116,6 +116,7 @@ internal fun NameFormatConstructorScreen(
     onPopBackStack: () -> Unit,
     uiState: NameFormatConstructorState,
     onAction: (NameFormatConstructorAction) -> Unit,
+    description: Boolean = false,
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     var showTextDialog by remember { mutableStateOf(false) }
@@ -125,7 +126,7 @@ internal fun NameFormatConstructorScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             ScrollableTitleBar(
-                title = stringResource(R.string.record_name_format),
+                title = stringResource(if (description) R.string.description_format else R.string.record_name_format),
                 onBackPressed = onPopBackStack,
                 scrollBehavior = scrollBehavior,
                 actionButtonText = stringResource(R.string.btn_save),
