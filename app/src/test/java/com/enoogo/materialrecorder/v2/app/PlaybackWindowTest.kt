@@ -15,7 +15,16 @@ class PlaybackWindowTest {
         assertEquals(full, zoom.zoom(.1f, .9f, 30000))
         assertEquals(60_000L, zoom.follow(59_500).end)
         assertEquals(0L, zoom.follow(0).start)
-        assertEquals(100L, full.zoom(5000f, .8f, 0).end)
+        assertEquals(1L, full.zoom(100000f, .8f, 0).end)
+    }
+
+    @Test fun aMillisecondAtTheEndOfALongFile() {
+        val full = PlaybackWindow(7_200_000)
+        val span = full.zoom(9_000_000f, .5f, full.duration)
+        assertEquals(7_199_999L, span.start)
+        assertEquals(full.duration, span.time(1f))
+        assertEquals(48L, (span.end - span.start) * 48000 / 1000)
+        assertEquals(2, span.zoom(.5f, .5f, span.start).span)
     }
 
     @Test fun marksExpireInInsertionOrder() {

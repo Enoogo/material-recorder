@@ -9,4 +9,12 @@
     <string name="embed_address">将地址写入音频文件</string>
     <string name="address_app_only">3GP 地址仅保存在应用内</string>
     <string name="location_permission_needed">需要允许定位权限才能获取录音地址</string>
+    <string name="location_disabled">请打开手机的定位服务</string>
+    <string name="location_no_fix">未获取到近期位置，请检查定位信号</string>
+    <string name="saved_without_location">录音已保存，未取得地址。%1$s</string>
+    <string name="no_address">未保存地址</string>
+    <string name="location_opt_in">需在此开启，才能为新录音保存地址</string>
+    <string name="samples_info">%1$d Hz · 每声道 %2$d 个采样点</string>
+    <string name="samples_loading">正在读取采样…</string>
+    <string name="samples_missing">无法读取采样细节</string>
 </resources>

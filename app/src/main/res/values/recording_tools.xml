@@ -9,4 +9,12 @@
     <string name="embed_address">Save location in the audio file</string>
     <string name="address_app_only">Location stays in the app for 3GP</string>
     <string name="location_permission_needed">Allow location access to record addresses</string>
+    <string name="location_disabled">Turn on device location</string>
+    <string name="location_no_fix">No recent location available</string>
+    <string name="saved_without_location">Saved without location · %1$s</string>
+    <string name="no_address">No location saved</string>
+    <string name="location_opt_in">Enable here to save locations with new recordings</string>
+    <string name="samples_info">%1$d Hz · %2$d samples per channel</string>
+    <string name="samples_loading">Reading samples…</string>
+    <string name="samples_missing">Sample detail unavailable</string>
 </resources>

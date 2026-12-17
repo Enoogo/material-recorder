@@ -2,14 +2,14 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.1.0/Material-Recorder-1.1.0.apk">下载 1.1.0 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.1.1/Material-Recorder-1.1.1.apk">下载 1.1.1 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
 
 <p align="center">
   <img src="Pictures/recording.png" alt="深色界面中正在录制声音，底部有暂停和停止键" width="31%">
-  <img src="Pictures/playback.png" alt="浅色界面中播放录音，波形下方可以调节倍速" width="31%">
+  <img src="Pictures/playback.png" alt="首页波形上的 A、B 标记、循环按钮和导出按钮" width="31%">
   <img src="Pictures/library.png" alt="录音按日期分组，带有文件信息、描述和书签" width="31%">
 </p>
 
@@ -19,13 +19,64 @@
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.1.0](https://github.com/Enoogo/material-recorder/releases/tag/1.1.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.1.1](https://github.com/Enoogo/material-recorder/releases/tag/1.1.1) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
 在系统快捷设置里点编辑，把带麦克风图标的「录音」磁贴拖到常用区域。开始录音后，磁贴会切换成停止图标。需要更多控制时，可以回到应用暂停、继续或结束录音。
 
 <br clear="right">
+
+## 从整段录音放大到采样点
+
+首页打开录音时会显示整段波形。先轻点波形移到想看的位置，暂停播放，再反复用两指分开放大。单指横拖可以查看相邻片段，双指捏合可缩小。进度条两端始终对应可见时间范围。录音列表的小播放器保留原来的操作。
+
+<p align="center">
+  <img src="Pictures/samples.png" width="86%" alt="48 kHz 单声道示例，横轴为 1 毫秒，圆点标出 48 个采样值">
+  <br><sub>采样率为 48 kHz 时，1 毫秒内每声道有 48 个采样点。中间横线表示零振幅。</sub>
+</p>
+
+| 查看范围 | 波形如何显示 |
+| --- | --- |
+| 整段概览或超过 60 秒 | 使用预先生成的峰值，方便快速找到有声音的部分 |
+| 放大至 60 秒以内 | 从文件读取局部音频，按声道分别显示正负振幅，保留各区间内的最高和最低值 |
+| 继续放大，最小至 1 毫秒 | 屏幕间距足够时，用圆点标出每个采样值。立体声上方是左声道，下方是右声道 |
+
+WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采样值，有损压缩前的信号无法还原。打点、播放定位和片段导出以毫秒为单位。
+
+### 循环播放和导出
+
+1. 播放或暂停时，点带加号的书签，在红线处打点。再次点击设置第二个点，之后每次点击都会替换最早的点。
+2. 点循环按钮，从两个点中时间较早的一个开始循环。再点一次恢复正常播放。重新打点或跳到区间外也会退出循环。
+3. 点下载按钮，选择保存位置，将两点之间的原速音频另存为 16 位 PCM WAV。无需先开启循环。导出的文件不带原录音的描述或地址。
+
+## 给录音保存地址
+
+<table>
+<tr>
+<td width="36%" valign="top">
+<img src="Pictures/address.png" alt="录音详情示例，录音地址和描述分别保存" width="100%">
+</td>
+<td valign="top">
+
+### 首次开启
+
+1. 打开手机的系统定位服务。
+2. 在应用设置中打开「录音开始时自动获取定位」。仅授予系统权限不会打开这个开关。
+3. 允许使用期间访问位置。需要更具体的地点时，可以选择精确定位。
+4. 开始一段新录音。保存后点右上角「⋮」→「信息」，查看「录音地址」。
+
+### 没有显示街道地址时
+
+- **显示经纬度**表示已经取得位置，但系统未能将坐标转换成文字地址。
+- **显示未保存地址**时，请检查系统定位、应用权限和自动定位开关。信号较弱时，可以移到开阔处再录一段。没有定位结果也能保存录音。
+- 已录完的旧文件不会自动补填当前位置。
+
+</td>
+</tr>
+</table>
+
+**分享前请检查地址。** 自动定位默认关闭。开启后，WAV 和 M4A 默认把位置写入独立的录音地点标签，分享原文件时地址也会随文件发送。关闭「将地址写入音频文件」后，新录音的地址只在应用内保存。3GP 始终只在应用内保存地址。
 
 ## 录音名称与描述
 
@@ -59,20 +110,6 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
 
 默认会把描述写入支持的音频文件。分享前可以在录音详情里修改或清空描述。已经发出的文件不会随之改变。
 
-## 录音地址
-
-在设置中打开「录音开始时自动获取定位」并允许定位，即可在录音详情中查看地址。默认关闭，应用只在开始录音时请求一次位置。系统无法解析地址时保留经纬度，未及时获得定位时留空，不影响保存录音。
-
-启用定位后，WAV 和 M4A 默认将地址写入独立的录音地点标签，修改描述不会清除它。分享文件时，接收方也可能读到地址。关闭「将地址写入音频文件」后，新录音的地址仅保存在应用内。3GP 只在应用内保留地址。
-
-## 首页波形和片段
-
-打开录音时，波形显示完整时长。双指分开放大，捏合缩小。放大后单指横拖可移到相邻片段，轻点波形或拖动下方进度条可定位。进度条两端对应可见波形的起止时间。
-
-1. 播放或暂停时，点带加号的书签，在红线处打点。再次点击设置第二个点，之后每次点击都会替换最早的点。
-2. 点循环按钮，从两个点中时间较早的一个开始循环。再点一次恢复正常播放。重新打点或跳到区间外也会退出循环。
-3. 点下载按钮，选择保存位置，将两点之间的原速音频另存为 16 位 PCM WAV。无需先开启循环。导出的文件不带原录音的描述或地址。
-
 ## 录制与回放
 
 | 默认参数 | 设置 |
@@ -104,7 +141,7 @@ Release 产物在 `app/build/outputs/apk/releaseConfig/release/`。本地签名�
 
 ### 重新生成截图
 
-[RecorderUiTest](app/src/test/java/com/enoogo/materialrecorder/v2/app/RecorderUiTest.kt) 使用 Robolectric 的原生图形渲染，在 Android 17（API 37）、简体中文、412 × 892 dp 的环境中绘制实际 Compose 界面。录音和列表使用示例数据。所有截图均在 [Pictures](Pictures) 中。
+[RecorderUiTest](app/src/test/java/com/enoogo/materialrecorder/v2/app/RecorderUiTest.kt) 使用 Robolectric 的原生图形渲染，在 Android 17（API 37）、简体中文、412 × 892 dp 的环境中绘制实际 Compose 界面。录音、采样点和地址使用示例数据。所有截图均在 [Pictures](Pictures) 中。
 
 ```powershell
 $env:RECORDER_PREVIEW_DIR = (Resolve-Path .\Pictures).Path

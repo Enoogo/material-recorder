@@ -6,64 +6,97 @@ import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.location.Geocoder
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
-import android.os.CancellationSignal
+import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import com.enoogo.materialrecorder.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
-/** A single fix per recording. No location subscription survives the timeout or a stop. */
+internal fun Context.locationIssue(): Int? {
+    if (checkSelfPermission(ACCESS_COARSE_LOCATION) != PERMISSION_GRANTED) {
+        return R.string.location_permission_needed
+    }
+    val manager = getSystemService(LocationManager::class.java)
+    return if (manager != null && LocationManagerCompat.isLocationEnabled(manager)) null
+    else R.string.location_disabled
+}
+
+/** One fix per recording part. A recent cached fix is a fallback while the radios start. */
 internal class RecordingLocation {
     @Volatile private var coordinates = ""
     @Volatile private var address = ""
+    @Volatile var issue = R.string.location_no_fix
+        private set
 
     fun result() = address.ifBlank { coordinates }
 
-    @Suppress("DEPRECATION")
+    private fun recent(location: Location): Boolean {
+        val age = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+        return age in 0..TimeUnit.MINUTES.toNanos(2)
+    }
+
+    private fun format(location: Location) =
+        String.format(Locale.ROOT, "%.5f, %.5f", location.latitude, location.longitude)
+
+    @Suppress("DEPRECATION", "MissingPermission")
     suspend fun resolve(context: Context) {
-        if (context.checkSelfPermission(ACCESS_COARSE_LOCATION) != PERMISSION_GRANTED) return
+        context.locationIssue()?.let { issue = it; return }
         val manager = context.getSystemService(LocationManager::class.java) ?: return
         val providers = buildList {
+            if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)
-            if (android.os.Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
             if (context.checkSelfPermission(ACCESS_FINE_LOCATION) == PERMISSION_GRANTED) {
                 add(LocationManager.GPS_PROVIDER)
             }
         }
-        // Each request needs its own cancellation listener on older Android versions.
-        val signals = mutableListOf<CancellationSignal>()
         val fix = CompletableDeferred<Location>()
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (recent(location)) fix.complete(location)
+            }
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        var cached: Location? = null
+        var registered = false
         val location = try {
             for (provider in providers) {
                 try {
                     if (!manager.isProviderEnabled(provider)) continue
-                    val signal = CancellationSignal()
-                    signals.add(signal)
-                    LocationManagerCompat.getCurrentLocation(
-                        manager, provider, signal, ContextCompat.getMainExecutor(context)
-                    ) { if (it != null) fix.complete(it) }
-                } catch (_: RuntimeException) {
-                    // Permissions or enabled providers may change during startup.
+                    manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                    registered = true
+                    val last = manager.getLastKnownLocation(provider) ?: continue
+                    if (recent(last) && last.elapsedRealtimeNanos > (cached?.elapsedRealtimeNanos ?: 0)) {
+                        cached = last
+                        coordinates = format(last)
+                    }
+                } catch (_: SecurityException) {
+                    issue = R.string.location_permission_needed
+                } catch (_: IllegalArgumentException) {
+                    // Provider disappeared or is unavailable on this device.
                 }
             }
-            withTimeoutOrNull(10_000) { fix.await() }
+            if (!registered) return
+            withTimeoutOrNull(if (cached == null) 35_000L else 1_500L) { fix.await() } ?: cached
         } finally {
-            signals.forEach { it.cancel() }
+            runCatching { manager.removeUpdates(listener) }
         } ?: return
-        if (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos > 120_000_000_000L) return
-        val lat = location.latitude
-        val lon = location.longitude
-        coordinates = String.format(Locale.ROOT, "%.5f, %.5f", lat, lon)
+        coordinates = format(location)
         try {
             if (Geocoder.isPresent()) {
-                address = Geocoder(context).getFromLocation(lat, lon, 1)
+                address = Geocoder(context).getFromLocation(location.latitude, location.longitude, 1)
                     ?.firstOrNull()?.getAddressLine(0).orEmpty()
             }
         } catch (_: Exception) {
-            // Offline or unsupported geocoder. Keep the coordinates.
+            // A device without a working geocoder still has usable coordinates.
         }
     }
 }

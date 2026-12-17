@@ -7,6 +7,15 @@ import android.os.Looper
 import android.view.View
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import com.enoogo.materialrecorder.v2.audio.SampleRegion
+import com.enoogo.materialrecorder.v2.audio.WaveformSamples
+import com.enoogo.materialrecorder.v2.app.info.RecordInfoScreen
+import com.enoogo.materialrecorder.v2.app.info.RecordInfoState
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sin
+import kotlin.math.PI
 import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -79,6 +88,31 @@ class RecorderUiTest {
         }
     }
 
+    @Test fun sampleDetail() = render("samples", false, 400) {
+        val samples = androidx.compose.runtime.remember {
+            val pcm = ByteBuffer.allocate(48 * 2).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(48) {
+                val phase = 2 * PI * it / 48
+                pcm.putShort((21000 * sin(phase * 2) + 6900 * sin(phase * 5)).toInt().toShort())
+            }
+            pcm.flip()
+            WaveformSamples(SampleRegion(23000, 23001, true), 48000, 1).apply { append(pcm, 23000000) }
+        }
+        Surface {
+            PlaybackWaveform(Modifier.fillMaxSize(), HomeScreenState(waveformState = getTestWaveformData(23000)),
+                PlaybackWindow(60000, 23000, 1), {}, {}, previewSamples = samples)
+        }
+    }
+
+    @Test fun address() = render("address", false) {
+        RecordInfoScreen({}, RecordInfoState(
+            id = 1, name = name, format = "wav", duration = 58728, size = 5637888,
+            location = "Music/records/$name.wav", created = 1797324112000, sampleRate = 48000,
+            channelCount = 1, bitrate = 0, amps = TEST_WAVEFORM_DATA, authorName = "Material Recorder",
+            description = "午后练琴", address = "上海市黄浦区人民大道"
+        ))
+    }
+
     @Test fun playback() = render("playback", false) {
         HomeScreen({}, {}, {}, {}, HomeScreenState(
             waveformState = getTestWaveformData(23000), isShowWaveform = true,
@@ -134,27 +168,27 @@ class RecorderUiTest {
         }
     }
 
-    private fun render(name: String, dark: Boolean, content: @Composable (ComponentActivity) -> Unit) {
+    private fun render(name: String, dark: Boolean, height: Int = 1784, content: @Composable (ComponentActivity) -> Unit) {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             activity.setContent {
                 AppTheme(darkTheme = dark) { content(activity) }
             }
-            capture(activity, name)
+            capture(activity, name, height)
         }
     }
 
-    private fun capture(activity: ComponentActivity, name: String) {
+    private fun capture(activity: ComponentActivity, name: String, height: Int = 1784) {
         shadowOf(Looper.getMainLooper()).idle()
         val view = activity.findViewById<View>(android.R.id.content)
         fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
-        view.measure(exact(824), exact(1784))
-        view.layout(0, 0, 824, 1784)
-        val bitmap = Bitmap.createBitmap(824, 1784, Bitmap.Config.ARGB_8888)
+        view.measure(exact(824), exact(height))
+        view.layout(0, 0, 824, height)
+        val bitmap = Bitmap.createBitmap(824, height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         val background = bitmap.getPixel(0, 0)
         assertNotEquals(0, background)
-        check((0 until 1784).any { bitmap.getPixel(412, it) != background })
+        check((0 until height).any { bitmap.getPixel(412, it) != background })
         System.getenv("RECORDER_PREVIEW_DIR")?.let { dir ->
             File(dir, "$name.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)

@@ -32,6 +32,27 @@ class PlaybackClipTest {
         assertArrayEquals(pcm.copyOfRange(751 * 32, 1257 * 32), clip.readBytes().drop(44).toByteArray())
     }
 
+    @Test fun zoomReadsSignedStereoSamplesFromNonzeroOffset() = runBlocking {
+        val signal = java.nio.ByteBuffer.allocate(48000 * 4 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        repeat(96000) { frame ->
+            signal.putShort((frame % 32768).toShort())
+            signal.putShort((-frame % 32768).toShort())
+        }
+        val file = files.newFile("stereo.wav")
+        file.writeBytes(createWavHeader(384000, 384036, 48000, 2, 192000) + signal.array())
+        val region = checkNotNull(SampleRegion.forWindow(1351, 1, 2000))
+        val samples = loadSamples(file.path, region)
+        assertEquals(1, samples.stride)
+        assertEquals(2, samples.channels)
+        assertEquals(48000, samples.rate)
+        for (i in 0 until 48) {
+            val frame = 1351 * 48 + i
+            val index = frame - samples.firstFrame.toInt()
+            assertEquals(frame % 32768, samples.low[0][index].toInt())
+            assertEquals(-frame % 32768, samples.high[1][index].toInt())
+        }
+    }
+
     @Test fun compressedClip() = runBlocking {
         // Optional codec fixtures installed on the test device.
         for (extension in listOf("m4a", "3gp")) {
@@ -40,6 +61,15 @@ class PlaybackClipTest {
             val clip = files.newFile("clip-$extension.wav")
             decodeSelection(input.path, 100L..300L, clip)
             assertTrue(clip.length() > 44)
+            val samples = loadSamples(input.path, SampleRegion(100, 300, true))
+            val head = loadSamples(input.path, SampleRegion(0, 500, true))
+            assertTrue("$extension missing samples at the beginning", head.low[0].take(500).any { it < 0 })
+            assertTrue("$extension missing PCM frames", (0 until head.bins).all {
+                head.low[0][it] <= head.high[0][it]
+            })
+            assertEquals(1, samples.stride)
+            assertTrue(samples.low.first().any { it < 0 })
+            assertTrue(samples.high.first().any { it > 0 })
             if (extension == "m4a") {
                 val tagged = input.copyTo(files.newFile("meta.m4a"), overwrite = true)
                 tagged.writeTags("record", description = "note", address = "上海市")

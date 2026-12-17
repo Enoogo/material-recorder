@@ -122,9 +122,8 @@ internal fun RecordInfoScreenContent(
                         }
                         InfoItem(stringResource(R.string.rec_name), recordInfo.name)
 
-                        if (recordInfo.address.isNotBlank()) {
-                            InfoItem(stringResource(R.string.record_address), recordInfo.address)
-                        }
+                        InfoItem(stringResource(R.string.record_address),
+                            recordInfo.address.ifBlank { stringResource(R.string.no_address) })
 
                         // Description section
                         DescriptionEditor(

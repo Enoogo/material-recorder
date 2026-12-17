@@ -841,21 +841,24 @@ class AudioRecordingService : Service() {
 
     private fun startForegroundWithNotification(withMediaProjection: Boolean = false) {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // mediaProjection is added only for a system-audio recording: from Android 14 a
-            // service claiming that type is expected to hold a projection, and this call is what
-            // makes getMediaProjection() legal, so it has to come first. microphone stays in both
-            // cases because playback capture still goes through AudioRecord under RECORD_AUDIO.
-            val type = if (withMediaProjection) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            }
-            startForeground(NOTIFICATION_ID, notification, type)
-        } else {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification)
+            return
         }
+        var type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+        if (withMediaProjection) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if (prefs.autoLocation && locationIssue() == null) {
+            try {
+                startForeground(NOTIFICATION_ID, notification, type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                return
+            } catch (_: SecurityException) {
+                // A shortcut may be allowed to start the recorder but lack while-in-use location.
+                Timber.w("Location foreground access unavailable")
+            }
+        }
+        startForeground(NOTIFICATION_ID, notification, type)
     }
 
     private fun handlePauseResumeAction() {
@@ -907,9 +910,14 @@ class AudioRecordingService : Service() {
                             part.copy(name = partName, path = File(file.parentFile, "$partName.${file.extension}").absolutePath)
                         } else original
                     } else original
-                    // Never block saving (or switching parts) on a slow location provider.
+                    // Give short recordings a bounded grace period, never delay a part switch.
+                    val lookup = location.takeIf { prefs.autoLocation }
+                    if (lookup != null && isNotMaxDurationHandling) {
+                        kotlinx.coroutines.withTimeoutOrNull(1500L) { locationJob?.join() }
+                    }
                     locationJob?.cancel()
-                    val address = if (prefs.autoLocation) location?.result().orEmpty() else ""
+                    locationJob = null
+                    val address = lookup?.result().orEmpty()
                     location = null
                     val output = File(record.path)
                     val info = AudioDecoder.readRecordInfo(output)
@@ -941,7 +949,9 @@ class AudioRecordingService : Service() {
                         prefs.activeRecordId = recordedRecordId
                         //Record saved successfully
                         emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
-                            applicationContext.getString(R.string.msg_recording_saved_with_name, record.name)
+                            if (lookup != null && address.isBlank()) {
+                                getString(R.string.saved_without_location, getString(lookup.issue))
+                            } else getString(R.string.msg_recording_saved_with_name, record.name)
                         ))
                         if (isNotMaxDurationHandling) {
                             emitEvent(AudioRecordingServiceEvent.RecordingStopped(
@@ -1026,6 +1036,9 @@ class AudioRecordingService : Service() {
     }
 
     private fun stopForegroundService() {
+        locationJob?.cancel()
+        locationJob = null
+        location = null
         RecordingTileState.setActive(false)
         isStartingRecording = false
         releaseMediaProjection()

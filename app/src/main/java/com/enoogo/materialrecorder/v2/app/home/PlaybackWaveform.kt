@@ -8,6 +8,21 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.res.stringResource
+import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.v2.audio.SampleRegion
+import com.enoogo.materialrecorder.v2.audio.WaveformSamples
+import com.enoogo.materialrecorder.v2.audio.loadSamples
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -42,7 +57,34 @@ internal fun PlaybackWaveform(
     window: PlaybackWindow,
     changeWindow: (PlaybackWindow) -> Unit,
     onAction: (HomeScreenAction) -> Unit,
+    previewSamples: WaveformSamples? = null,
 ) {
+    val requested = SampleRegion.forWindow(window.start, window.span, window.duration)
+        ?.takeIf { state.recordPath.isNotBlank() && (window.span < window.duration || window.span <= 500) }
+    var loaded by remember(state.recordPath, requested) { mutableStateOf<WaveformSamples?>(null) }
+    var failed by remember(state.recordPath, requested) { mutableStateOf(false) }
+    LaunchedEffect(state.recordPath, requested) {
+        if (requested == null) return@LaunchedEffect
+        try {
+            if (!requested.exact) delay(70) // Skip intermediate regions during a pinch.
+            loaded = withContext(Dispatchers.IO) { loadSamples(state.recordPath, requested) }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            Timber.w(e, "Could not load waveform samples")
+            failed = true
+        }
+    }
+    val samples = previewSamples ?: loaded
+    val caption = when {
+        failed -> stringResource(R.string.samples_missing)
+        requested != null && samples == null -> stringResource(R.string.samples_loading)
+        samples != null && samples.stride == 1 && window.span <= 100 -> {
+            val n = (window.end * samples.rate + 999) / 1000 - (window.start * samples.rate + 999) / 1000
+            stringResource(R.string.samples_info, samples.rate, n)
+        }
+        else -> null
+    }
     val current by rememberUpdatedState(window)
     val position by rememberUpdatedState(state.waveformState.progressMills)
     val colors = MaterialTheme.colorScheme
@@ -55,6 +97,7 @@ internal fun PlaybackWaveform(
             val initial = view
             var target = anchor
             var pinch = false
+            var pinchScale = 1f
             var dragging = false
             do {
                 val event = awaitPointerEvent()
@@ -63,7 +106,12 @@ internal fun PlaybackWaveform(
                     pinch = true
                     val focus = event.calculateCentroid().x / size.width
                     if (focus.isFinite()) {
-                        view = view.zoom(event.calculateZoom(), focus, position)
+                        // Round once from the original span, otherwise a slow pinch stalls below 20 ms.
+                        pinchScale = (pinchScale * event.calculateZoom()).coerceIn(
+                            initial.span.toFloat() / initial.duration.coerceAtLeast(1),
+                            initial.span.coerceAtLeast(1).toFloat()
+                        )
+                        view = initial.zoom(pinchScale, focus, position)
                         changeWindow(view)
                     }
                     pressed.forEach { it.consume() }
@@ -110,7 +158,10 @@ internal fun PlaybackWaveform(
             val ratio = i.toFloat() / divisions
             val x = ratio * w
             drawLine(colors.outlineVariant, Offset(x, pad), Offset(x, h - pad))
-            drawContext.canvas.nativeCanvas.drawText(window.label(window.time(ratio)), x, h - 5.dp.toPx(), textPaint)
+            val label = if (window.span < 10) {
+                String.format(Locale.getDefault(), "+%.2f ms", window.span * ratio)
+            } else window.label(window.time(ratio))
+            drawContext.canvas.nativeCanvas.drawText(label, x, h - 5.dp.toPx(), textPaint)
         }
         state.markers.range?.let {
             val left = window.fraction(it.first).coerceIn(0f, 1f) * w
@@ -119,19 +170,27 @@ internal fun PlaybackWaveform(
                 Offset(left, pad), Size(right - left, h - 2 * pad))
         }
         val head = window.fraction(position).coerceIn(0f, 1f) * w
-        val step = 1.5.dp.toPx()
-        val count = ceil(w / step).toInt().coerceAtLeast(1)
-        val samplesPerMs = amplitudes.size.toDouble() / window.duration.coerceAtLeast(1)
-        fun index(i: Int) = ((window.start + window.span * (i.toDouble() / count)) * samplesPerMs).toInt()
-        for (i in 0 until count) {
-            val from = index(i)
-            val endExclusive = maxOf(from + 1, index(i + 1)).coerceAtMost(amplitudes.size)
-            var peak = 0
-            for (j in from until endExclusive) peak = maxOf(peak, amplitudes[j])
-            val amp = 1f + peak / AppConstantsV2.WAVEFORM_AMPLITUDE_MAX_VALUE * (mid - pad)
-            val x = i * step
-            drawLine(if (x <= head) colors.primary else colors.secondary.copy(alpha = .65f),
-                Offset(x, mid - amp), Offset(x, mid + amp), step * .76f)
+        if (samples != null) {
+            drawSamples(samples, window, pad, head, colors.primary, colors.secondary)
+        } else if (requested == null || failed) {
+            val step = 1.5.dp.toPx()
+            val count = ceil(w / step).toInt().coerceAtLeast(1)
+            val samplesPerMs = amplitudes.size.toDouble() / window.duration.coerceAtLeast(1)
+            fun index(i: Int) = ((window.start + window.span * (i.toDouble() / count)) * samplesPerMs).toInt()
+            for (i in 0 until count) {
+                val from = index(i)
+                val endExclusive = maxOf(from + 1, index(i + 1)).coerceAtMost(amplitudes.size)
+                var peak = 0
+                for (j in from until endExclusive) peak = maxOf(peak, amplitudes[j])
+                val amp = 1f + peak / AppConstantsV2.WAVEFORM_AMPLITUDE_MAX_VALUE * (mid - pad)
+                val x = i * step
+                drawLine(if (x <= head) colors.primary else colors.secondary.copy(alpha = .65f),
+                    Offset(x, mid - amp), Offset(x, mid + amp), step * .76f)
+            }
+        }
+        if (caption != null) {
+            textPaint.textSize = 12.sp.toPx()
+            drawContext.canvas.nativeCanvas.drawText(caption, w / 2, pad - 5.dp.toPx(), textPaint)
         }
         textPaint.color = colors.tertiary.toArgb()
         textPaint.isFakeBoldText = true
@@ -144,5 +203,59 @@ internal fun PlaybackWaveform(
             }
         }
         drawLine(Color(0xFFEF4444), Offset(head, pad), Offset(head, h - pad), 2.dp.toPx())
+    }
+}
+
+/** Draw signed samples independently. Never mirror the positive peak into the negative half. */
+private fun DrawScope.drawSamples(
+    data: WaveformSamples,
+    window: PlaybackWindow,
+    pad: Float,
+    head: Float,
+    played: Color,
+    pending: Color,
+) {
+    val start = (window.start * data.rate / 1000.0 - data.firstFrame) / data.stride
+    val span = window.span * data.rate / 1000.0 / data.stride
+    val dx = (size.width / span).toFloat()
+    val height = (size.height - 2 * pad) / data.channels
+    for (channel in 0 until data.channels) {
+        val center = pad + height * (channel + .5f)
+        val scale = height * .47f / 32768f
+        val low = data.low[channel]
+        val high = data.high[channel]
+        drawLine(pending.copy(alpha = .28f), Offset(0f, center), Offset(size.width, center), 1.dp.toPx())
+        if (data.stride == 1 && dx >= 1f) {
+            var previous: Offset? = null
+            val radius = minOf(2.25.dp.toPx(), dx * .23f)
+            for (i in start.toInt()..minOf(ceil(start + span).toInt(), data.bins - 1)) {
+                if (low[i] > high[i]) {
+                    previous = null
+                    continue
+                }
+                val point = Offset(((i - start) * dx).toFloat(), center - low[i] * scale)
+                val color = if (point.x <= head) played else pending
+                previous?.let { drawLine(color, it, point, 1.2.dp.toPx()) }
+                if (dx >= 3f && point.x >= 0f && point.x < size.width) drawCircle(color, radius, point)
+                previous = point
+            }
+        } else {
+            // A pixel may cover many frames. Keep extrema of both signs, including narrow transients.
+            for (pixel in 0 until ceil(size.width).toInt()) {
+                val first = (start + pixel / dx).toInt()
+                val end = minOf(data.bins, maxOf(first + 1, (start + (pixel + 1) / dx).toInt()))
+                var min = Short.MAX_VALUE
+                var max = Short.MIN_VALUE
+                for (i in first until end) {
+                    if (low[i] < min) min = low[i]
+                    if (high[i] > max) max = high[i]
+                }
+                if (min <= max) {
+                    val x = pixel + .5f
+                    drawLine(if (x <= head) played else pending,
+                        Offset(x, center - max * scale - .5f), Offset(x, center - min * scale + .5f), 1.1f)
+                }
+            }
+        }
     }
 }
