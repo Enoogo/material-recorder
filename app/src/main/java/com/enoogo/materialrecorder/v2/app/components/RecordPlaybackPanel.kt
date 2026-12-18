@@ -32,7 +32,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.v2.app.getTestWaveformData
+import com.enoogo.materialrecorder.v2.app.home.HomeScreenAction
 import com.enoogo.materialrecorder.v2.app.home.HomeScreenState
+import com.enoogo.materialrecorder.v2.app.home.PlaybackWaveform
+import com.enoogo.materialrecorder.v2.app.home.PlaybackWindow
 import com.enoogo.materialrecorder.v2.app.home.PlaybackSlider
 import com.enoogo.materialrecorder.v2.app.home.PlayPanel
 import com.enoogo.materialrecorder.v2.data.model.PlaybackSpeed
@@ -97,18 +100,19 @@ internal fun RecordPlaybackPanel(
                 )
             }
         }
-        WaveformComposeView(
-            modifier = Modifier.fillMaxWidth().height(42.dp),
-            state = uiState.waveformState,
-            showTimeline = false,
-            onSeekStart = {
-                onSeekStart()
-            },
-            onSeekProgress = { mills ->
-                onSeekProgress(mills)
-            },
-            onSeekEnd = { mills ->
-                onSeekEnd(mills)
+        PlaybackWaveform(
+            modifier = Modifier.fillMaxWidth().height(58.dp),
+            state = uiState,
+            window = PlaybackWindow(uiState.waveformState.durationMills.coerceAtLeast(0)),
+            changeWindow = {},
+            compact = true,
+            onAction = { action ->
+                when (action) {
+                    HomeScreenAction.OnSeekStart -> onSeekStart()
+                    is HomeScreenAction.OnSeekProgress -> onSeekProgress(action.mills)
+                    is HomeScreenAction.OnSeekEnd -> onSeekEnd(action.mills)
+                    else -> Unit
+                }
             }
         )
         Row(

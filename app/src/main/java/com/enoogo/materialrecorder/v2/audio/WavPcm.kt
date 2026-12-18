@@ -51,15 +51,14 @@ internal class WavPcm private constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ShortArray>) = size > 512
     }
 
-    private fun read(file: RandomAccessFile, start: Long, count: Int, dst: ShortArray) {
-        val position = offset + start * channels * 2
-        if (file.filePointer != position) file.seek(position)
+    private fun read(file: RandomAccessFile, start: Long, count: Int, dst: ShortArray, seek: Boolean = true) {
+        if (seek) file.seek(offset + start * channels * 2)
         file.readFully(bytes, 0, count * channels * 2)
         shorts.position(0)
         shorts.get(dst, 0, count * channels)
     }
 
-    /** Read short contiguous bursts at two different phases within each bin. */
+    /** One contiguous burst per coarse bin, two independent bursts for the finer preview. */
     suspend fun preview(file: RandomAccessFile, out: WaveformSamples) {
         val context = currentCoroutineContext()
         for (bin in 0 until out.bins) {
@@ -68,11 +67,19 @@ internal class WavPcm private constructor(
             val start = out.frame(bin)
             val end = minOf(out.frame(bin + 1), frames)
             if (start >= end) break
+            if (out.region.columns <= SampleRegion.OVERVIEW_COLUMNS) {
+                // One short read captures both signs, even at low frequencies.
+                val count = minOf(1024L, end - start).toInt()
+                val first = start + sampleOffset(start, end - start - count + 1)
+                read(file, first, count, scratch)
+                out.addFrames(scratch, first, count)
+                continue
+            }
             val mid = (start + end) / 2
             for (part in 0..1) {
                 val first = if (part == 0) start else mid
                 val last = if (part == 0) mid else end
-                val count = minOf(96, (last - first).toInt())
+                val count = minOf((out.stride / 32).coerceIn(96, 512), (last - first).toInt())
                 if (count == 0) continue
                 val frame = first + sampleOffset(first, last - first - count + 1)
                 read(file, frame, count, scratch)
@@ -103,7 +110,7 @@ internal class WavPcm private constructor(
                 out.addFrames(data, frame, count, (frame - page).toInt() * channels)
             } else {
                 count = minOf(limit - frame, (scratch.size / channels).toLong()).toInt()
-                read(file, frame, count, scratch)
+                read(file, frame, count, scratch, seek = frame == first)
                 out.addFrames(scratch, frame, count)
             }
             frame += count

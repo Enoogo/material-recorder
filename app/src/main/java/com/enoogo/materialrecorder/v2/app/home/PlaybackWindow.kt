@@ -6,6 +6,10 @@ import kotlin.math.roundToLong
 internal data class PlaybackWindow(val duration: Long, val start: Long = 0, val span: Long = duration) {
     val end get() = start + span
 
+    // Count frame timestamps in [start, end) without walking the audio or rounding the rate.
+    fun samplesPerChannel(rate: Int): Long =
+        (end * rate + 999) / 1000 - (start * rate + 999) / 1000
+
     fun fraction(time: Long) = (time - start) / span.coerceAtLeast(1).toFloat()
 
     fun time(fraction: Float) = start + (span * fraction.coerceIn(0f, 1f).toDouble()).roundToLong()

@@ -53,7 +53,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
-        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, previewStepUs) else null
+        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs) else null
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
             extractor.seekTo(range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             pcm.configure(format)
@@ -66,7 +66,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
                 buffer.position(0).limit(size)
                 pcm.write(buffer, extractor.sampleTime)
                 if (!extractor.advance()) break
-                sampler?.skipAhead(extractor, 0)
+                if (sampler != null && !sampler.advanceToBurst(extractor, 0)) break
             }
         } else {
             val decoder = MediaCodec.createDecoderByType(mime)
@@ -97,22 +97,27 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
 
 /** Keep adjacent packets for codec overlap, seeking only between preview bursts.
  * Exact reads and clip exports always use an uninterrupted stream. */
-private class PacketSampler(private val startUs: Long, private val stepUs: Long) {
+private class PacketSampler(private val startUs: Long, private val endUs: Long, private val stepUs: Long) {
     private var packets = 0
-    fun skipAhead(source: MediaExtractor, delayUs: Long) {
-        if (++packets < 3 || source.sampleTrackIndex < 0) return
+    private var burst = 0L
+
+    /** A monotonic budget also bounds work on extractors that round a seek backwards at EOF. */
+    fun advanceToBurst(source: MediaExtractor, delayUs: Long): Boolean {
+        if (++packets < 3) return true
         packets = 0
         val time = source.sampleTime
         val base = startUs + delayUs
-        val next = ((time - base) / stepUs + 1).coerceAtLeast(0)
-        val target = base + next * stepUs + sampleOffset(next, stepUs / 2)
+        burst = maxOf(burst + 1, (time - base) / stepUs + 1)
+        val target = base + burst * stepUs + sampleOffset(burst, stepUs / 2)
+        if (target >= endUs + delayUs) return false
         if (target - time > stepUs / 2) {
             source.seekTo(target, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            if (source.sampleTime < time && source.sampleTrackIndex >= 0) {
-                source.seekTo(time, MediaExtractor.SEEK_TO_NEXT_SYNC)
-                check(source.sampleTrackIndex < 0 || source.sampleTime >= time) { "Unsupported preview seek" }
+            if (source.sampleTrackIndex >= 0 && source.sampleTime < time) {
+                source.seekTo(target, MediaExtractor.SEEK_TO_NEXT_SYNC)
             }
+            if (source.sampleTrackIndex < 0 || source.sampleTime < time) return false
         }
+        return true
     }
 }
 
@@ -124,13 +129,17 @@ private suspend fun MediaCodec.decode(
     // Shift it for MediaCodec and map decoded timestamps back to the file timeline.
     val shiftUs = (-source.sampleTime).coerceAtLeast(0L)
     var finishedInput = false
+    var previewDone = false
+    var idlePolls = 0
     while (true) {
         currentCoroutineContext().ensureActive()
+        var queued = false
         if (!finishedInput) {
             val index = dequeueInputBuffer(10_000)
             if (index >= 0) {
+                queued = true
                 val time = source.sampleTime
-                val size = if (source.sampleTrackIndex >= 0 && time < endUs) {
+                val size = if (!previewDone && source.sampleTrackIndex >= 0 && time < endUs) {
                     source.readSampleData(getInputBuffer(index)!!, 0)
                 } else -1
                 if (size < 0) {
@@ -138,11 +147,17 @@ private suspend fun MediaCodec.decode(
                     finishedInput = true
                 } else {
                     queueInputBuffer(index, 0, size, time + shiftUs, 0)
-                    if (source.advance()) sampler?.skipAhead(source, delayUs)
+                    if (source.advance() && sampler != null) {
+                        previewDone = !sampler.advanceToBurst(source, delayUs)
+                    }
                 }
             }
         }
         val index = dequeueOutputBuffer(info, 10_000)
+        if (sampler != null) {
+            idlePolls = if (!queued && index == MediaCodec.INFO_TRY_AGAIN_LATER) idlePolls + 1 else 0
+            if (idlePolls >= 50) break // Keep the preview already decoded by a stalled codec.
+        }
         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) pcm.configure(outputFormat)
         if (index >= 0) {
             if (info.size > 0) pcm.write(getOutputBuffer(index)!!, info.presentationTimeUs - shiftUs - delayUs)

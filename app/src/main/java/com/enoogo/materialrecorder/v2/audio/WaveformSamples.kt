@@ -6,6 +6,9 @@ import java.nio.ByteOrder
 /** Align the viewport to small overlapping margins so tiny movements reuse the same result. */
 internal data class SampleRegion(val startMs: Long, val endMs: Long, val columns: Int) {
     companion object {
+        // The first image spans the whole viewport and uses at most 127 WAV reads.
+        const val OVERVIEW_COLUMNS = 64
+
         fun forWindow(start: Long, span: Long, duration: Long, width: Int = 1024): SampleRegion? {
             if (span <= 0 || width <= 0) return null
             val step = java.lang.Long.highestOneBit(span / 8).coerceAtLeast(1)
@@ -26,8 +29,10 @@ internal class WaveformSamples(val region: SampleRegion, val rate: Int, val chan
     private val start = region.startMs * rate / 1000
     val endFrame = (region.endMs * rate + 999) / 1000
     // Anchor bins to the file, not to the finger. Nearby views share exactly the same extrema.
-    val stride = Integer.highestOneBit(((endFrame - start) / region.columns)
-        .coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
+    // Preserve time order when several samples share a pixel. This bounds the polyline
+    // to four vertices per column while keeping the transition to individual samples smooth.
+    val stride = if (endFrame - start <= 4L * region.columns) 1 else
+        Integer.highestOneBit(((endFrame - start) / region.columns).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     val firstFrame = start / stride * stride
     val bins = ((endFrame - firstFrame + stride - 1) / stride).toInt()
     val low = Array(channels) { ShortArray(bins) { Short.MAX_VALUE } }
@@ -84,25 +89,33 @@ internal class WaveformSamples(val region: SampleRegion, val rate: Int, val chan
         }
     }
 
-    /** Spread sparse codec bursts over their preview interval only. Unread bins in
-     * the exact pass remain empty until they have real samples. */
+    /** Bridge the spaces between actual codec timestamps, which need not lie on an
+     * interval boundary. Never apply estimates to the exact pass or across failed seeks. */
     fun fillPreviewIntervals(intervalUs: Long) {
-        val group = ((intervalUs * rate / 1_000_000 + stride - 1) / stride).toInt().coerceAtLeast(1)
+        val spacing = ((intervalUs * rate / 1_000_000 + stride - 1) / stride).toInt().coerceAtLeast(1)
         for (c in 0 until channels) {
-            for (i in 0 until bins step group) {
-                val end = minOf(i + group, bins)
-                var min = Short.MAX_VALUE
-                var max = Short.MIN_VALUE
-                for (j in i until end) {
-                    min = minOf(min, low[c][j])
-                    max = maxOf(max, high[c][j])
-                }
-                for (j in i until end) {
-                    if (low[c][j] > high[c][j]) {
-                        low[c][j] = min
-                        high[c][j] = max
+            val lo = low[c]
+            val hi = high[c]
+            var left = -1
+            for (right in lo.indices) {
+                if (lo[right] > hi[right]) continue
+                if (left < 0) {
+                    val start = maxOf(0, right - spacing * 2)
+                    lo.fill(lo[right], start, right)
+                    hi.fill(hi[right], start, right)
+                } else if (right - left <= spacing * 2 + 1) {
+                    val gap = right - left
+                    for (j in 1 until gap) {
+                        lo[left + j] = (lo[left] + (lo[right] - lo[left]) * j / gap).toShort()
+                        hi[left + j] = (hi[left] + (hi[right] - hi[left]) * j / gap).toShort()
                     }
                 }
+                left = right
+            }
+            if (left >= 0) {
+                val end = minOf(bins, left + 1 + spacing * 2)
+                lo.fill(lo[left], left + 1, end)
+                hi.fill(hi[left], left + 1, end)
             }
         }
     }

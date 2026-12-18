@@ -7,6 +7,13 @@ import android.os.Looper
 import android.view.View
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.fillMaxSize
+import com.enoogo.materialrecorder.v2.app.components.RecordPlaybackPanel
+import com.enoogo.materialrecorder.v2.audio.createWavHeader
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Surface
 import com.enoogo.materialrecorder.v2.audio.SampleRegion
 import com.enoogo.materialrecorder.v2.audio.WaveformSamples
@@ -88,6 +95,91 @@ class RecorderUiTest {
             touch(MotionEvent.ACTION_UP, 300f)
             check(window.span == 60000L)
             check(actions.isEmpty())
+        }
+    }
+
+    @Test fun intermediateTraceIsConnected() {
+        // Exercise both sides of the polyline/envelope boundary on an 824 px canvas.
+        for (ms in listOf(21L, 40L, 62L, 84L)) {
+            val samples = WaveformSamples(SampleRegion(0, ms, 824), 48000, 1)
+            val pcm = ShortArray((48 * ms).toInt()) { (24000 * sin(2 * PI * it / 88)).toInt().toShort() }
+            samples.addFrames(pcm, 0, pcm.size)
+            Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                activity.setContent {
+                    AppTheme(darkTheme = false) {
+                        Surface {
+                            PlaybackWaveform(Modifier.fillMaxSize(), HomeScreenState(),
+                                PlaybackWindow(ms), {}, {}, previewSamples = samples)
+                        }
+                    }
+                }
+                val image = capture(activity, "trace-$ms", 400)
+                // A steep adjacent slope must touch the previous column, including on the
+                // envelope path. Ignore the horizontal grid line and the three grid ticks.
+                var gaps = 0
+                var previous = emptyList<Int>()
+                for (x in 8 until 816) {
+                    val ys = (70..330).filter { y ->
+                        val rgb = image.getPixel(x, y)
+                        android.graphics.Color.red(rgb) < 150 && android.graphics.Color.green(rgb) < 170
+                    }
+                    if (ys.isEmpty() || (previous.isNotEmpty() &&
+                            (ys.first() > previous.last() + 1 || previous.first() > ys.last() + 1))) gaps++
+                    previous = ys
+                }
+                check(gaps <= 2) { "$ms ms has $gaps gaps" }
+            }
+        }
+    }
+
+    @Test fun listPlayerDrawsFromFileWithoutStoredAmplitudes() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val pcm = ByteBuffer.allocate(96000).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(48000) {
+                val peak = 16000 + 10500 * sin(it * .001) * sin(it * .00048)
+                pcm.putShort((peak * sin(it * .2)).toInt().toShort())
+            }
+            val wav = File(activity.cacheDir, "list.wav")
+            wav.writeBytes(createWavHeader(96000, 96036, 48000, 1, 96000) + pcm.array())
+            val state = HomeScreenState(recordId = 7, recordPath = wav.path, recordSampleRate = 48000,
+                waveformState = getTestWaveformData(500).copy(durationMills = 1000, durationSample = 0,
+                    waveformData = intArrayOf()), time = "00:00", recordName = name, startTime = "00:00",
+                progress = .5f, endTime = "00:01")
+            // Use a local frame clock. Robolectric resets the Choreographer between
+            // activities, while the shared AndroidUiDispatcher can retain stale callbacks.
+            val clock = BroadcastFrameClock()
+            val recomposer = Recomposer(Dispatchers.Main.immediate)
+            val runner = CoroutineScope(Dispatchers.Main.immediate + clock).launch {
+                recomposer.runRecomposeAndApplyChanges()
+            }
+            activity.setContent(parent = recomposer) {
+                AppTheme(darkTheme = false) {
+                    Surface {
+                        RecordPlaybackPanel(Modifier.fillMaxSize(), state, onProgressChange = {},
+                            onSeekStart = {}, onSeekProgress = {}, onSeekEnd = {}, onPlayClick = {},
+                            onStopClick = {}, onPauseClick = {})
+                    }
+                }
+            }
+            try {
+                // Require dense audio across the strip, not just the playhead or baseline.
+                for (attempt in 1..90) {
+                    Snapshot.sendApplyNotifications()
+                    clock.sendFrame(attempt * 16_000_000L)
+                    val image = capture(activity, "list-player", 640)
+                    val rows = (168..243).count { y ->
+                        (24..800 step 8).count { x -> android.graphics.Color.red(image.getPixel(x, y)) < 150 } > 75
+                    }
+                    if (rows > 20) return
+                    Thread.sleep(10)
+                }
+                error("List waveform did not render")
+            } finally {
+                recomposer.cancel()
+                runner.cancel()
+            }
         }
     }
 
@@ -212,7 +304,7 @@ class RecorderUiTest {
         }
     }
 
-    private fun capture(activity: ComponentActivity, name: String, height: Int = 1784) {
+    private fun capture(activity: ComponentActivity, name: String, height: Int = 1784): Bitmap {
         shadowOf(Looper.getMainLooper()).idle()
         val view = activity.findViewById<View>(android.R.id.content)
         fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
@@ -228,5 +320,6 @@ class RecorderUiTest {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        return bitmap
     }
 }

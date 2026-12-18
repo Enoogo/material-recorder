@@ -29,6 +29,15 @@ class PlaybackWindowTest {
         assertEquals(2, span.zoom(.5f, .5f).span)
     }
 
+    @Test fun samplesAcrossZoomLevelsAndLongRecordings() {
+        assertEquals(172_800_000L, PlaybackWindow(3_600_000).samplesPerChannel(48000))
+        assertEquals(4_147_200_000L, PlaybackWindow(86_400_000).samplesPerChannel(48000))
+        assertEquals(2400L, PlaybackWindow(3600000, 734500, 50).samplesPerChannel(48000))
+        // At fractional rates, adjacent windows must partition exactly without double counting.
+        val total = (0L..9L).sumOf { PlaybackWindow(10, it, 1).samplesPerChannel(44100) }
+        assertEquals(441L, total)
+    }
+
     @Test fun marksExpireInInsertionOrder() {
         val marks = ClipMarkers().add(2000).add(500)
         assertEquals(500L..2000L, marks.range)

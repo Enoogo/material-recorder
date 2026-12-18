@@ -28,7 +28,14 @@ class WaveformSessionTest {
         file.writeBytes(createWavHeader(bytes.toLong(), bytes + 36L, rate, 2, rate * 4L) + pcm.array())
         val region = checkNotNull(SampleRegion.forWindow(0, 72000, 72000, 512))
         val session = WaveformSession(file.path)
+        val first = session.initial(region)
+        assertTrue(first.bins <= 2 * SampleRegion.OVERVIEW_COLUMNS)
+        assertEquals(0L, first.firstFrame)
+        assertEquals(frames.toLong(), first.endFrame)
+        assertTrue(first.low[0].all { it < 0 })
         val preview = session.load(region, false)
+        assertTrue(first.bins < preview.bins)
+        assertSame(preview, session.initial(region))
         assertTrue(preview.stride > 256)
         assertTrue(preview.low[0].all { it.toInt() == -2000 })
         assertTrue(preview.high[1].all { it.toInt() == 4000 })
@@ -61,6 +68,31 @@ class WaveformSessionTest {
         assertTrue(data.endFrame > Int.MAX_VALUE)
         assertTrue(data.bins in 1080..2161)
         assertEquals(data.endFrame, data.frame(data.bins))
+    }
+
+    @Test fun intermediateZoomRetainsFrameOrder() {
+        for (span in listOf(21L, 30L, 40L, 50L, 62L)) {
+            val data = WaveformSamples(SampleRegion(0, span, 824), 48000, 1)
+            assertEquals(1, data.stride)
+            val frames = ShortArray((span * 48).toInt()) { (it - 1700).toShort() }
+            data.addFrames(frames, 0, frames.size)
+            assertArrayEquals(frames, data.low[0])
+            assertArrayEquals(frames, data.high[0])
+        }
+    }
+
+    @Test fun codecPreviewUsesDecodedTimestampsWithoutDroppingIntervals() {
+        val samples = WaveformSamples(SampleRegion(0, 1000, 100), 8000, 1)
+        // Burst timing jitters around the nominal 80 ms interval.
+        for (i in listOf(0, 13, 20, 34, 41, 51, 62, 70, 82, 90, 102, 114, 120)) {
+            samples.low[0][i] = (-i * 100).toShort()
+            samples.high[0][i] = (i * 100).toShort()
+        }
+        samples.fillPreviewIntervals(80_000)
+        for (i in 0 until samples.bins) {
+            assertEquals(-minOf(i, 120) * 100, samples.low[0][i].toInt())
+            assertEquals(minOf(i, 120) * 100, samples.high[0][i].toInt())
+        }
     }
 
     @Test fun samplingDoesNotLockToOnePhase() {

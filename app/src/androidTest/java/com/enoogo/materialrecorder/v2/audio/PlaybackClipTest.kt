@@ -53,6 +53,36 @@ class PlaybackClipTest {
         }
     }
 
+    @Test fun hourLongOverview() = runBlocking {
+        val fixtures = listOf("wav", "m4a").map { java.io.File(context.filesDir, "hour.$it") }
+        org.junit.Assume.assumeTrue(fixtures.all { it.isFile })
+        val region = SampleRegion(0, 3_600_000, 1080)
+        for (file in fixtures) {
+            val session = WaveformSession(file.path)
+            val start = android.os.SystemClock.elapsedRealtime()
+            val first = session.initial(region)
+            val firstMs = android.os.SystemClock.elapsedRealtime() - start
+            val fine = session.load(region, false)
+            val fineMs = android.os.SystemClock.elapsedRealtime() - start
+            android.util.Log.i("WaveformTest", "${file.name} first=${firstMs}ms fine=${fineMs}ms")
+            assertTrue(first.bins < fine.bins)
+            for (data in listOf(first, fine)) {
+                assertEquals(172_800_000L, data.endFrame)
+                val bins = data.high[0]
+                assertTrue("Missing beginning", bins.take(data.bins / 8).any { it > 0 })
+                assertTrue("Missing middle", bins.drop(data.bins / 2).take(data.bins / 8).any { it > 0 })
+                assertTrue("Missing end", bins.takeLast(data.bins / 8).any { it > 0 })
+            }
+            assertSame(fine, session.initial(region))
+            if (file.extension == "wav") {
+                val exact = session.load(region, true)
+                assertTrue(exact.high[0].all { it > 0 })
+                assertTrue(exact.low[0].all { it < 0 })
+                android.util.Log.i("WaveformTest", "WAV exact=${android.os.SystemClock.elapsedRealtime() - start}ms")
+            }
+        }
+    }
+
     @Test fun compressedClip() = runBlocking {
         // Optional codec fixtures installed on the test device.
         for (extension in listOf("m4a", "3gp")) {

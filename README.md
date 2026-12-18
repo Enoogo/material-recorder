@@ -2,7 +2,7 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.2.0/Material-Recorder-1.2.0.apk">下载 1.2.0 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.2.1/Material-Recorder-1.2.1.apk">下载 1.2.1 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
@@ -19,7 +19,7 @@
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.2.0](https://github.com/Enoogo/material-recorder/releases/tag/1.2.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.2.1](https://github.com/Enoogo/material-recorder/releases/tag/1.2.1) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
@@ -29,16 +29,23 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
 
 ## 从整段录音放大到采样点
 
+打开长录音时，应用先抽样显示整条波形，再整体更新细节。波形上方始终显示采样率和当前范围内每声道的采样点数。点数按采样率和时间范围计算，文件时长的取整可能带来少量误差。
+
 在首页用两指分开放大，捏合缩小。第二根手指按下时，两指中点对应的声音位置就固定下来。缩放时即使手指向一侧偏移，这个位置也不会跟着移动。暂停播放后可以把红色播放线移出视野，轻点波形重新定位。单指横拖可以查看相邻片段，进度条两端对应可见时间范围。
 
 <p align="center">
-  <img src="Pictures/samples.png" width="86%" alt="48 kHz 单声道示例，横轴为 1 毫秒，圆点标出 48 个采样值">
-  <br><sub>采样率为 48 kHz 时，1 毫秒内每声道有 48 个采样点。中间横线表示零振幅。</sub>
+  <img src="Pictures/trace-40.png" width="48%" alt="40 毫秒内的 1920 个采样点连成连续曲线">
+  <img src="Pictures/samples.png" width="48%" alt="1 毫秒内的 48 个采样值，圆点标出各采样位置">
+  <br><sub>48 kHz 单声道示例。左图显示 40 毫秒，右图显示 1 毫秒。中间横线表示零振幅。</sub>
 </p>
 
 - **查看整段或局部时**，应用按屏幕宽度读取音频，在不同位置抽取一小段连续采样，分别显示各声道的正负峰值。放得越大，跳过的范围越小。立体声的左声道在上，右声道在下。
 - **松手后**，应用在后台补齐可见范围内的峰值。预览时很短的声音可能暂时看不见，长录音需要更多时间补齐。再次操作会中断补齐，离开录音时释放内存缓存。新录音无需生成永久波形文件。
-- **放大到毫秒时**，屏幕间距足够就会用圆点标出各采样值。最小显示范围为 1 毫秒。
+- **放大到毫秒时**，应用按时间顺序连接采样点。屏幕间距足够就会用圆点标出各采样值。最小显示范围为 1 毫秒。
+
+在录音列表点选录音，底部播放器会直接读取音频并显示整条波形。轻点或拖动就能定位。列表中不支持缩放，超过一分钟的录音使用抽样预览，减少播放时的后台解码。
+
+<p align="center"><img src="Pictures/list-player.png" alt="录音列表底部播放器，红线两侧用不同颜色区分已播放和待播放的波形" width="412"></p>
 
 WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采样值，有损压缩前的信号无法还原。打点、播放定位和片段导出以毫秒为单位。
 

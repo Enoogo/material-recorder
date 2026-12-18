@@ -616,6 +616,7 @@ class HomeViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     recordId = activeRecord.id,
                     recordPath = activeRecord.path,
+                    recordSampleRate = activeRecord.sampleRate,
                     markers = if (changed) ClipMarkers() else _state.value.markers,
                     looping = !changed && _state.value.looping,
                     waveformState = _state.value.waveformState.copy(
@@ -1508,6 +1509,7 @@ class HomeViewModel @Inject constructor(
 data class HomeScreenState(
     val recordId: Long = -1,
     val recordPath: String = "",
+    val recordSampleRate: Int = 0,
     val markers: ClipMarkers = ClipMarkers(),
     val looping: Boolean = false,
     val exporting: Boolean = false,

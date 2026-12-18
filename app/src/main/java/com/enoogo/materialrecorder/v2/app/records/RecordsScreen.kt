@@ -397,8 +397,7 @@ internal fun RecordsScreen(
                                         if (!uiState.isRecording) {
                                             if (uiState.selectedRecords.isEmpty()) {
                                                 onAction(RecordsScreenAction.OnItemSelect(record))
-                                                onHomeAction(HomeScreenAction.OnStartHomeScreen)
-                                                onHomeAction(HomeScreenAction.OnPlayClick)
+                                                onHomeAction(HomeScreenAction.LoadActiveRecordAndPlay)
                                             } else {
                                                 onAction(RecordsScreenAction.MultiSelectAddItem(record))
                                             }
@@ -491,7 +490,7 @@ internal fun RecordsScreen(
                         }
                         if (uiState.showRecordPlaybackPanel) {
                             item(key = "bottom_spacer") {
-                                Spacer(modifier = Modifier.height(225.dp))
+                                Spacer(modifier = Modifier.height(241.dp))
                             }
                         }
                     }

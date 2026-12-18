@@ -11,39 +11,56 @@ import kotlinx.coroutines.sync.withLock
 internal class WaveformSession(private val path: String) {
     private val lock = Mutex()
     private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
-    private data class Entry(val data: WaveformSamples, val exact: Boolean, val completed: Int)
+    private data class Entry(
+        val data: WaveformSamples, val exact: Boolean,
+        val completed: Int, val partial: WaveformSamples?,
+    ) {
+        val bytes = data.bins * data.channels * 4 * (if (partial == null) 1 else 2)
+    }
     private val cache = LinkedHashMap<SampleRegion, Entry>(32, .75f, true)
 
-    private fun remember(key: SampleRegion, data: WaveformSamples, exact: Boolean, completed: Int = 0) {
-        cache[key] = Entry(data, exact, completed)
-        var bytes = cache.values.sumOf { it.data.bins * it.data.channels * 4 }
+    private fun remember(
+        key: SampleRegion, data: WaveformSamples, exact: Boolean,
+        completed: Int = 0, partial: WaveformSamples? = null,
+    ) {
+        cache[key] = Entry(data, exact, completed, partial)
+        var bytes = cache.values.sumOf { it.bytes }
         while (bytes > 4 * 1024 * 1024 || cache.size > 32) {
-            val old = cache.remove(cache.keys.first())!!.data
-            bytes -= old.bins * old.channels * 4
+            bytes -= cache.remove(cache.keys.first())!!.bytes
         }
     }
 
-    suspend fun load(
-        region: SampleRegion, precise: Boolean, progress: (WaveformSamples) -> Unit = {},
-    ): WaveformSamples = lock.withLock {
+    /** Publish a complete overview before doing thousands of seeks or a full decode.
+     * Reopening an already cached viewport should never replace it with coarser data. */
+    suspend fun initial(region: SampleRegion): WaveformSamples {
+        val first = lock.withLock {
+            cache[region]?.let { return it.data }
+            val span = region.endMs - region.startMs
+            val expensive = wav?.let { span * it.rate > region.columns * 256_000L }
+                ?: (span > 10_000)
+            if (expensive && region.columns > SampleRegion.OVERVIEW_COLUMNS) {
+                region.copy(columns = SampleRegion.OVERVIEW_COLUMNS)
+            } else region
+        }
+        return load(first, precise = false)
+    }
+
+    suspend fun load(region: SampleRegion, precise: Boolean): WaveformSamples = lock.withLock {
         val previous = cache[region]
         if (previous != null && (previous.exact || !precise)) return previous.data
 
         val source = wav
         val preview = previous?.data
-        var lastUpdate = System.nanoTime()
-        fun publish(data: WaveformSamples, frame: Long) {
-            if (preview == null || System.nanoTime() - lastUpdate < 125_000_000L) return
-            lastUpdate = System.nanoTime()
-            val copy = data.snapshot()
-            // Preserve the preview in unread bins while replacing fully scanned peaks.
-            val first = ((frame - data.firstFrame) / data.stride).toInt().coerceIn(0, data.bins)
-            if (preview.stride == data.stride && preview.channels == data.channels &&
-                preview.bins == data.bins) {
-                copy.copyBins(preview, first, first, data.bins - first)
+        var lastCheckpoint = System.nanoTime()
+        fun checkpoint(data: WaveformSamples, frame: Long) {
+            if (preview == null || System.nanoTime() - lastCheckpoint < 500_000_000L) return
+            lastCheckpoint = System.nanoTime()
+            // Keep the finished preview visible on cancellation. A half-refined image
+            // would show an artificial boundary when the user returns to this viewport.
+            val count = ((frame - data.firstFrame) / data.stride).toInt().coerceIn(0, data.bins)
+            if (count > 0 && preview.rate == data.rate && preview.channels == data.channels) {
+                remember(region, preview, exact = false, completed = count, partial = data.snapshot())
             }
-            remember(region, copy, exact = false, completed = first)
-            progress(copy)
         }
 
         val data: WaveformSamples
@@ -64,15 +81,16 @@ internal class WaveformSession(private val path: String) {
                         }
                         val start = i
                         while (i < data.bins && data.low[0][i] > data.high[0][i]) i++
-                        source.exact(file, data, data.frame(start), data.frame(i)) { publish(data, it) }
+                        source.exact(file, data, data.frame(start), data.frame(i)) { checkpoint(data, it) }
                     }
                 }
             }
         } else {
             // Seek at codec packet granularity. Keep the same signed bins as the exact pass.
-            val stepUs = (region.endMs - region.startMs) * 1000 / minOf(128, region.columns)
+            val bursts = if (region.columns <= SampleRegion.OVERVIEW_COLUMNS) 24 else 160
+            val stepUs = (region.endMs - region.startMs) * 1000 / minOf(bursts, region.columns)
             exact = precise || stepUs < 80_000
-            data = decode(region, if (exact) 0 else stepUs, previous, ::publish)
+            data = decode(region, if (exact) 0 else stepUs, previous, ::checkpoint)
             if (!exact) data.fillPreviewIntervals(stepUs)
         }
         check(data.hasData()) { "No PCM in requested interval" }
@@ -81,7 +99,8 @@ internal class WaveformSession(private val path: String) {
     }
 
     private fun reusePeaks(out: WaveformSamples) {
-        for ((data, exact, completed) in cache.values) {
+        for ((preview, exact, completed, partial) in cache.values) {
+            val data = partial ?: preview
             val last = if (exact) data.endFrame else data.frame(completed)
             if (data.stride != out.stride || last <= out.firstFrame ||
                 data.firstFrame >= out.endFrame) continue
@@ -108,9 +127,9 @@ internal class WaveformSession(private val path: String) {
                 val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 if (samples?.rate != rate || samples?.channels != channels) {
                     val out = WaveformSamples(region, rate, channels)
-                    if (previous != null && previous.completed > 0 &&
+                    if (previous?.partial != null && previous.completed > 0 &&
                         previous.data.rate == rate && previous.data.channels == channels) {
-                        out.copyBins(previous.data, 0, 0, previous.completed)
+                        out.copyBins(previous.partial, 0, 0, previous.completed)
                     }
                     samples = out
                 }
