@@ -42,7 +42,10 @@ internal interface PcmSink {
     fun write(data: ByteBuffer, timeUs: Long)
 }
 
-internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0) {
+internal suspend fun readPcm(
+    path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0,
+    points: PointSchedule? = null,
+) {
     require(range.first >= 0 && range.last > range.first)
     val extractor = MediaExtractor()
     try {
@@ -53,7 +56,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
-        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs) else null
+        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs, points) else null
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
             extractor.seekTo(range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             pcm.configure(format)
@@ -81,7 +84,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
                 format.setInteger(MediaFormat.KEY_ENCODER_DELAY, 0)
                 format.setInteger(MediaFormat.KEY_ENCODER_PADDING, 0)
                 // Seeking to zero can skip the AAC priming packet. Keep it for codec overlap.
-                val seekUs = (range.first - 250) * 1000
+                val seekUs = (range.first - if (sampler != null) 25 else 250) * 1000
                 if (seekUs > 0) extractor.seekTo(seekUs + delayUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 decoder.configure(format, null, null, 0)
                 decoder.start()
@@ -97,12 +100,38 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previ
 
 /** Keep adjacent packets for codec overlap, seeking only between preview bursts.
  * Exact reads and clip exports always use an uninterrupted stream. */
-private class PacketSampler(private val startUs: Long, private val endUs: Long, private val stepUs: Long) {
+private class PacketSampler(
+    private val startUs: Long, private val endUs: Long, private val stepUs: Long, private val points: PointSchedule?,
+) {
     private var packets = 0
     private var burst = 0L
 
     /** A monotonic budget also bounds work on extractors that round a seek backwards at EOF. */
     fun advanceToBurst(source: MediaExtractor, delayUs: Long): Boolean {
+        if (points != null) {
+            // The next packet starts at sampleTime. Skip only columns whose frame has
+            // already been decoded. Keep one packet of overlap for AAC/AMR priming.
+            val time = source.sampleTime - delayUs
+            while (burst < points.columns) {
+                if (!points.wants(burst.toInt())) {
+                    burst++
+                    continue
+                }
+                val target = startUs + (endUs - startUs) * burst / points.columns
+                if (target + 1_000 >= time) {
+                    if (target - time > 60_000) {
+                        source.seekTo(target + delayUs - 24_000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                        if (source.sampleTrackIndex < 0 || source.sampleTime - delayUs <= time) {
+                            source.seekTo(time + delayUs, MediaExtractor.SEEK_TO_NEXT_SYNC)
+                            if (source.sampleTime - delayUs < time) return false
+                        }
+                    }
+                    return true
+                }
+                burst++
+            }
+            return false
+        }
         if (++packets < 3) return true
         packets = 0
         val time = source.sampleTime
@@ -153,7 +182,9 @@ private suspend fun MediaCodec.decode(
                 }
             }
         }
-        val index = dequeueOutputBuffer(info, 10_000)
+        // Feed a preview codec until its queue fills instead of waiting for output
+        // after every input packet. Once full, block for output rather than spinning.
+        val index = dequeueOutputBuffer(info, if (sampler != null && queued && !finishedInput) 0L else 10_000L)
         if (sampler != null) {
             idlePolls = if (!queued && index == MediaCodec.INFO_TRY_AGAIN_LATER) idlePolls + 1 else 0
             if (idlePolls >= 50) break // Keep the preview already decoded by a stalled codec.

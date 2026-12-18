@@ -27,6 +27,7 @@ import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.audio.player.PlayerContractNew
 import com.enoogo.materialrecorder.util.AndroidUtils
 import com.enoogo.materialrecorder.v2.DefaultValues
+import com.enoogo.materialrecorder.v2.analytics.AnalyticsTracker
 import com.enoogo.materialrecorder.v2.app.formatBitRate
 import com.enoogo.materialrecorder.v2.app.formatChannelCount
 import com.enoogo.materialrecorder.v2.app.formatRecordingFormat
@@ -34,28 +35,28 @@ import com.enoogo.materialrecorder.v2.app.formatSampleRate
 import com.enoogo.materialrecorder.v2.app.recordingSettingsCombinedText
 import com.enoogo.materialrecorder.v2.app.removeOutdatedTrashRecords
 import com.enoogo.materialrecorder.v2.audio.AudioRecorderDelegate
-import com.enoogo.materialrecorder.v2.analytics.AnalyticsTracker
 import com.enoogo.materialrecorder.v2.data.FileDataSource
 import com.enoogo.materialrecorder.v2.data.PrefsV2
 import com.enoogo.materialrecorder.v2.data.RecordsDataSource
-import com.enoogo.materialrecorder.v2.data.model.NameFormat
 import com.enoogo.materialrecorder.v2.data.model.AudioSource
 import com.enoogo.materialrecorder.v2.data.model.BitRate
 import com.enoogo.materialrecorder.v2.data.model.ChannelCount
+import com.enoogo.materialrecorder.v2.data.model.NameFormat
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.SampleRate
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import com.enoogo.materialrecorder.v2.data.model.isSystemAudioCaptureSupported
 import com.enoogo.materialrecorder.v2.di.qualifiers.IoDispatcher
 import com.enoogo.materialrecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 internal class SettingsViewModel @Inject constructor(
@@ -148,6 +149,7 @@ internal class SettingsViewModel @Inject constructor(
             appName = context.getString(R.string.app_name),
             appVersion = context.getString(R.string.version, AndroidUtils.getAppVersion(context)),
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
+            waveformMode = prefs.waveformMode,
             autoStopEnabled = prefs.autoStopEnabled,
             autoStopMinutes = prefs.autoStopMinutes,
             recordAuthorName = prefs.recordAuthorName,
@@ -442,6 +444,10 @@ internal class SettingsViewModel @Inject constructor(
             is SettingsScreenAction.SelectChannelCount -> selectChannelCount(action.value)
             is SettingsScreenAction.SetMaxRecordingDuration -> setMaxRecordingDuration(action.durationMinutes)
             is SettingsScreenAction.SetAudioSource -> setAudioSource(action.audioSource)
+            is SettingsScreenAction.SetWaveformMode -> {
+                prefs.waveformMode = action.mode
+                _state.value = _state.value.copy(waveformMode = action.mode)
+            }
             is SettingsScreenAction.SetAutoStop -> {
                 prefs.autoStopEnabled = action.enabled
                 _state.value = _state.value.copy(autoStopEnabled = action.enabled)
@@ -528,6 +534,7 @@ internal sealed class SettingsScreenAction {
     data class SelectSampleRate(val value: SampleRate) : SettingsScreenAction()
     data class SelectBitrate(val value: BitRate) : SettingsScreenAction()
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
+    data class SetWaveformMode(val mode: WaveformMode) : SettingsScreenAction()
     data class SetAutoStop(val enabled: Boolean) : SettingsScreenAction()
     data class SetAutoStopMinutes(val minutes: Int) : SettingsScreenAction()
     data class SetMaxRecordingDuration(val durationMinutes: Int) : SettingsScreenAction()

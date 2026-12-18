@@ -23,6 +23,7 @@ import com.enoogo.materialrecorder.v2.data.model.ChannelCount
 import com.enoogo.materialrecorder.v2.data.model.NameFormat
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.SampleRate
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import kotlinx.parcelize.Parcelize
 
 @Parcelize
@@ -44,6 +45,7 @@ data class SettingsState(
     val appName: String,
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
+    val waveformMode: WaveformMode = WaveformMode.CLASSIC,
     val autoStopEnabled: Boolean = false,
     val autoStopMinutes: Int = 60,
     // Audio source selection

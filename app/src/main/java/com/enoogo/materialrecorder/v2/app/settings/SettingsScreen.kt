@@ -20,6 +20,7 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,10 +30,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,8 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,8 +69,8 @@ import com.enoogo.materialrecorder.v2.data.model.ChannelCount
 import com.enoogo.materialrecorder.v2.data.model.NameFormat
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.SampleRate
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import timber.log.Timber
-import androidx.compose.ui.platform.LocalResources
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,6 +226,7 @@ internal fun SettingsScreen(
                     enabled = uiState.isRecordingSettingEditable,
                 )
                 AutoStopSettings(uiState, onAction)
+                WaveformSettings(uiState.waveformMode, onAction)
                 Spacer(modifier = Modifier.size(8.dp))
                 InfoTextView(
                     stringResource(
@@ -248,6 +256,43 @@ internal fun SettingsScreen(
                 } else {
                     SettingsInfoDialog(openInfoDialog, infoText.value)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WaveformSettings(selected: WaveformMode, onAction: (SettingsScreenAction) -> Unit) {
+    Text(
+        stringResource(R.string.waveform_mode), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary
+    )
+    Column(Modifier.selectableGroup()) {
+        for (mode in WaveformMode.entries) {
+            val (labelId, descriptionId) = when (mode) {
+                WaveformMode.CLASSIC -> R.string.waveform_classic to R.string.waveform_classic_info
+                WaveformMode.DETAILED -> R.string.waveform_detailed to R.string.waveform_detailed_info
+                WaveformMode.SINGLE -> R.string.waveform_single to R.string.waveform_single_info
+            }
+            val label = stringResource(labelId)
+            val explain = remember { mutableStateOf(false) }
+            Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).selectable(
+                        selected = mode == selected, role = Role.RadioButton,
+                        onClick = { onAction(SettingsScreenAction.SetWaveformMode(mode)) }
+                    ).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = mode == selected, onClick = null)
+                    Text(label, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+                IconButton(onClick = { explain.value = true }) {
+                    Icon(painterResource(R.drawable.ic_info), stringResource(R.string.waveform_mode_info, label))
+                }
+            }
+            if (explain.value) {
+                SettingsInfoDialog(explain, AnnotatedString(stringResource(descriptionId)), title = label)
             }
         }
     }

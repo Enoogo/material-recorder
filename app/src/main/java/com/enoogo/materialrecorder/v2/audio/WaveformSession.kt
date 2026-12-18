@@ -2,13 +2,16 @@ package com.enoogo.materialrecorder.v2.audio
 
 import android.media.AudioFormat
 import android.media.MediaFormat
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Owned by a single visible recording. No waveform is written to disk or kept by the service. */
-internal class WaveformSession(private val path: String) {
+internal class WaveformSession(
+    private val path: String, private val mode: WaveformMode = WaveformMode.CLASSIC,
+) {
     private val lock = Mutex()
     private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
     private data class Entry(
@@ -36,6 +39,15 @@ internal class WaveformSession(private val path: String) {
         val first = lock.withLock {
             cache[region]?.let { return it.data }
             val span = region.endMs - region.startMs
+            if (mode == WaveformMode.SINGLE) {
+                if (wav == null && span > 10_000 && region.columns > 64) {
+                    val points = decode(region, span * 1000 / region.columns, null, overview = true) { _, _ -> }
+                    check(points.hasData()) { "No points in overview" }
+                    remember(region, points, exact = false)
+                    return points
+                }
+                return@withLock region
+            }
             val expensive = wav?.let { span * it.rate > region.columns * 256_000L }
                 ?: (span > 10_000)
             if (expensive && region.columns > SampleRegion.OVERVIEW_COLUMNS) {
@@ -47,9 +59,22 @@ internal class WaveformSession(private val path: String) {
 
     suspend fun load(region: SampleRegion, precise: Boolean): WaveformSamples = lock.withLock {
         val previous = cache[region]
-        if (previous != null && (previous.exact || !precise)) return previous.data
+        if (previous != null && (previous.exact || !precise && !previous.data.partialPoints)) return previous.data
 
         val source = wav
+        if (mode == WaveformMode.SINGLE) {
+            val points = if (source != null) {
+                WaveformSamples(region, source.rate, source.channels, single = true).also {
+                    RandomAccessFile(path, "r").use { file -> source.points(file, it) }
+                }
+            } else {
+                val stepUs = (region.endMs - region.startMs) * 1000 / region.columns
+                decode(region, if (stepUs >= 80_000) stepUs else 0, previous) { _, _ -> }
+            }
+            check(points.hasData()) { "No sample points in requested interval" }
+            remember(region, points, exact = true)
+            return points
+        }
         val preview = previous?.data
         var lastCheckpoint = System.nanoTime()
         fun checkpoint(data: WaveformSamples, frame: Long) {
@@ -71,7 +96,7 @@ internal class WaveformSession(private val path: String) {
             reusePeaks(data)
             RandomAccessFile(path, "r").use { file ->
                 if (!exact) {
-                    source.preview(file, data)
+                    source.preview(file, data, classic = mode == WaveformMode.CLASSIC)
                 } else {
                     var i = 0
                     while (i < data.bins) {
@@ -87,10 +112,14 @@ internal class WaveformSession(private val path: String) {
             }
         } else {
             // Seek at codec packet granularity. Keep the same signed bins as the exact pass.
-            val bursts = if (region.columns <= SampleRegion.OVERVIEW_COLUMNS) 24 else 160
+            val bursts = when {
+                region.columns <= SampleRegion.OVERVIEW_COLUMNS -> 24
+                mode == WaveformMode.CLASSIC -> 128
+                else -> 160
+            }
             val stepUs = (region.endMs - region.startMs) * 1000 / minOf(bursts, region.columns)
             exact = precise || stepUs < 80_000
-            data = decode(region, if (exact) 0 else stepUs, previous, ::checkpoint)
+            data = decode(region, if (exact) 0 else stepUs, previous, progress = ::checkpoint)
             if (!exact) data.fillPreviewIntervals(stepUs)
         }
         check(data.hasData()) { "No PCM in requested interval" }
@@ -114,8 +143,10 @@ internal class WaveformSession(private val path: String) {
     }
 
     private suspend fun decode(
-        region: SampleRegion, stepUs: Long, previous: Entry?, progress: (WaveformSamples, Long) -> Unit,
+        region: SampleRegion, stepUs: Long, previous: Entry?, overview: Boolean = false,
+        progress: (WaveformSamples, Long) -> Unit,
     ): WaveformSamples {
+        val schedule = if (mode == WaveformMode.SINGLE) PointSchedule(region.columns, overview, previous?.data) else null
         var samples: WaveformSamples? = null
         val resumeMs = previous?.let { it.data.frame(it.completed) * 1000 / it.data.rate } ?: 0
         val startMs = resumeMs.coerceIn(region.startMs, region.endMs - 1)
@@ -126,7 +157,11 @@ internal class WaveformSession(private val path: String) {
                 val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 if (samples?.rate != rate || samples?.channels != channels) {
-                    val out = WaveformSamples(region, rate, channels)
+                    val out = WaveformSamples(region, rate, channels, single = schedule != null, partialPoints = overview)
+                    if (schedule != null && previous != null && previous.data.rate == rate &&
+                        previous.data.channels == channels) {
+                        out.copyBins(previous.data, 0, 0, out.bins)
+                    }
                     if (previous?.partial != null && previous.completed > 0 &&
                         previous.data.rate == rate && previous.data.channels == channels) {
                         out.copyBins(previous.partial, 0, 0, previous.completed)
@@ -140,7 +175,7 @@ internal class WaveformSession(private val path: String) {
                 target.append(data, timeUs)
                 if (stepUs == 0L) progress(target, timeUs * target.rate / 1_000_000)
             }
-        }, stepUs)
+        }, stepUs, points = schedule)
         return checkNotNull(samples)
     }
 }

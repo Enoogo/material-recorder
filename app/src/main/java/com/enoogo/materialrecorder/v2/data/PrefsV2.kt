@@ -24,6 +24,7 @@ import com.enoogo.materialrecorder.v2.data.model.NameFormatToken
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.SampleRate
 import com.enoogo.materialrecorder.v2.data.model.SortOrder
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import kotlinx.coroutines.flow.StateFlow
 
 interface PrefsV2 {
@@ -88,6 +89,7 @@ interface PrefsV2 {
     var settingAudioSource: AudioSource
 
     var maxRecordingDurationMills: Int
+    var waveformMode: WaveformMode
     var autoStopEnabled: Boolean
     var autoStopMinutes: Int
 

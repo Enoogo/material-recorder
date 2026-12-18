@@ -38,7 +38,6 @@ import androidx.lifecycle.viewModelScope
 import com.enoogo.materialrecorder.AppConstantsV2
 import com.enoogo.materialrecorder.AppConstantsV2.RECORDING_GRID_STEP
 import com.enoogo.materialrecorder.R
-import com.enoogo.materialrecorder.v2.app.RecordingShare
 import com.enoogo.materialrecorder.app.DownloadService
 import com.enoogo.materialrecorder.audio.AudioDecoder
 import com.enoogo.materialrecorder.audio.player.AudioPlaybackService
@@ -51,6 +50,8 @@ import com.enoogo.materialrecorder.util.AudioManagerHelper
 import com.enoogo.materialrecorder.util.BluetoothDeviceInfo
 import com.enoogo.materialrecorder.util.BluetoothMicState
 import com.enoogo.materialrecorder.util.TimeUtils
+import com.enoogo.materialrecorder.v2.analytics.AnalyticsTracker
+import com.enoogo.materialrecorder.v2.app.RecordingShare
 import com.enoogo.materialrecorder.v2.app.calculateGridStep
 import com.enoogo.materialrecorder.v2.app.calculateScale
 import com.enoogo.materialrecorder.v2.app.components.WaveformState
@@ -61,25 +62,28 @@ import com.enoogo.materialrecorder.v2.app.toInfoCombinedText
 import com.enoogo.materialrecorder.v2.audio.AudioRecordingService
 import com.enoogo.materialrecorder.v2.audio.AudioRecordingServiceEvent
 import com.enoogo.materialrecorder.v2.audio.NotEnoughSpaceException
-import com.enoogo.materialrecorder.v2.audio.isOutOfSpace
 import com.enoogo.materialrecorder.v2.audio.RecordingServiceState
 import com.enoogo.materialrecorder.v2.audio.RecordingState
+import com.enoogo.materialrecorder.v2.audio.isOutOfSpace
 import com.enoogo.materialrecorder.v2.audio.readDescription
 import com.enoogo.materialrecorder.v2.audio.readRecordingAddress
 import com.enoogo.materialrecorder.v2.data.FileDataSource
 import com.enoogo.materialrecorder.v2.data.PrefsV2
 import com.enoogo.materialrecorder.v2.data.RecordsDataSource
-import com.enoogo.materialrecorder.v2.data.extensions.isLostRecord
 import com.enoogo.materialrecorder.v2.data.extensions.copyFile
+import com.enoogo.materialrecorder.v2.data.extensions.isLostRecord
 import com.enoogo.materialrecorder.v2.data.model.AudioSource
 import com.enoogo.materialrecorder.v2.data.model.PlaybackSpeed
 import com.enoogo.materialrecorder.v2.data.model.Record
-import com.enoogo.materialrecorder.v2.analytics.AnalyticsTracker
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import com.enoogo.materialrecorder.v2.data.model.isSystemAudioCaptureSupported
 import com.enoogo.materialrecorder.v2.di.qualifiers.IoDispatcher
 import com.enoogo.materialrecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.IOException
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -87,9 +91,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.File
-import java.io.IOException
-import javax.inject.Inject
 
 private const val ANIMATION_DURATION = 330L //mills.
 private const val RECORDING_PROGRESS_UPDATE_INTERVAL = 1000L //mills.
@@ -554,6 +555,7 @@ class HomeViewModel @Inject constructor(
 
         val audioSource = prefs.settingAudioSource
         _state.value = _state.value.copy(
+            waveformMode = prefs.waveformMode,
             selectedAudioSource = audioSource,
             isSystemAudioRecordingSelected = audioSource.isSystemAudio && isSystemAudioCaptureSupported(),
         )
@@ -617,6 +619,7 @@ class HomeViewModel @Inject constructor(
                     recordId = activeRecord.id,
                     recordPath = activeRecord.path,
                     recordSampleRate = activeRecord.sampleRate,
+                    waveformMode = prefs.waveformMode,
                     markers = if (changed) ClipMarkers() else _state.value.markers,
                     looping = !changed && _state.value.looping,
                     waveformState = _state.value.waveformState.copy(
@@ -1510,6 +1513,7 @@ data class HomeScreenState(
     val recordId: Long = -1,
     val recordPath: String = "",
     val recordSampleRate: Int = 0,
+    val waveformMode: WaveformMode = WaveformMode.CLASSIC,
     val markers: ClipMarkers = ClipMarkers(),
     val looping: Boolean = false,
     val exporting: Boolean = false,

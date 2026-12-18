@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -35,12 +34,13 @@ import com.enoogo.materialrecorder.util.TimeUtils
 import com.enoogo.materialrecorder.v2.audio.SampleRegion
 import com.enoogo.materialrecorder.v2.audio.WaveformSamples
 import com.enoogo.materialrecorder.v2.audio.WaveformSession
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -66,51 +66,68 @@ internal fun PlaybackWaveform(
 ) {
     var width by remember { mutableStateOf(0) }
     var touching by remember(state.recordPath, state.recordId) { mutableStateOf(false) }
-    val session = remember(state.recordPath, state.recordId) { WaveformSession(state.recordPath) }
-    val requested = SampleRegion.forWindow(window.start, window.span, window.duration, width)
-        ?.takeIf { state.recordPath.isNotBlank() && previewSamples == null }
-    var loaded by remember(session) { mutableStateOf<WaveformSamples?>(null) }
-    var failed by remember(session) { mutableStateOf(false) }
+    val mode = state.waveformMode
+    val session = remember(state.recordPath, state.recordId, mode) { WaveformSession(state.recordPath, mode) }
+    val requested = remember(window, width, session, previewSamples) {
+        when {
+            state.recordPath.isBlank() || previewSamples != null || width <= 0 || window.span <= 0 -> null
+            mode == WaveformMode.SINGLE -> SampleRegion(window.start, window.end, width)
+            else -> SampleRegion.forWindow(window.start, window.span, window.duration, width)
+        }
+    }
+    val views = remember(session, window.duration) { WaveformViews(window.duration) }
+    var failed by remember(views) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latest by rememberUpdatedState(requested)
+    val current by rememberUpdatedState(window)
 
-    // Keep drawing the previous bins in the new coordinates while IO catches up. During a
-    // gesture let one preview finish and drop intermediate requests instead of restarting a
-    // codec on every frame. Idle refinement is cancellable immediately on touch or navigation.
-    LaunchedEffect(session, lifecycle, touching, if (touching) null else requested) {
+    // One stable owner for the full-width fallback. The first read survives finger
+    // movement. A new gesture cancels stale detail work, never the full overview.
+    LaunchedEffect(views, lifecycle, width, requested != null) {
+        if (requested == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { latest }.conflate().collect { region ->
-                if (region == null) return@collect
-                failed = false
+            val full = SampleRegion(0, window.duration, width)
+            if (!views.hasOverview) {
                 try {
-                    if (loaded == null) {
-                        loaded = withContext(Dispatchers.IO) { session.initial(region) }
+                    views.publish(withContext(Dispatchers.IO) { session.initial(full) })
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    Timber.w(e, "Overview unavailable")
+                }
+            }
+            snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
+                if (region == null) return@collectLatest
+                failed = false
+                // A pinch or fling only transforms cached data. If fingers pause, allow
+                // a small preview, but don't start an exact scan while touching.
+                if (moving) {
+                    delay(90)
+                    if (mode == WaveformMode.SINGLE || compact) return@collectLatest
+                }
+                try {
+                    if (!views.contains(region) && (moving || mode == WaveformMode.SINGLE)) {
+                        // After a zoom, interlace long compressed point views on their own
+                        // grid too. A reused overview never needs a second sample per pixel.
+                        views.publish(withContext(Dispatchers.IO) { session.initial(region) })
                     }
-                    if (loaded?.region != region) {
-                        loaded = withContext(Dispatchers.IO) { session.load(region, precise = false) }
+                    if (!moving && !views.contains(region)) {
+                        views.publish(withContext(Dispatchers.IO) { session.load(region, precise = false) })
+                    }
+                    if (!moving && mode.refine(current.span, compact)) {
+                        delay(if (mode == WaveformMode.CLASSIC) 320 else 180)
+                        views.publish(withContext(Dispatchers.IO) { session.load(region, precise = true) })
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (e: Exception) {
-                    Timber.w(e, "Waveform preview unavailable")
-                }
-                // Avoid an hour of continuous codec work for a small list thumbnail. On the
-                // main player keep the full preview visible until all exact peaks are ready.
-                if (!touching && (!compact || window.duration <= 60_000 || loaded == null)) {
-                    delay(180)
-                    try {
-                        loaded = withContext(Dispatchers.IO) { session.load(region, precise = true) }
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (e: Exception) {
-                        Timber.w(e, "Could not load waveform samples")
-                        failed = loaded == null
-                    }
+                    Timber.w(e, "Could not load waveform samples")
+                    failed = views.covering(current) == null
                 }
             }
         }
     }
-    val samples = previewSamples ?: loaded
+    val samples = previewSamples ?: views.covering(window)
     val rate = samples?.rate ?: state.recordSampleRate
     val resources = LocalResources.current
     val missing = resources.getString(R.string.samples_missing)
@@ -122,7 +139,6 @@ internal fun PlaybackWaveform(
             else -> null
         }
     }
-    val current by rememberUpdatedState(window)
     val position by rememberUpdatedState(state.waveformState.progressMills)
     val colors = MaterialTheme.colorScheme
     val touchCallback by rememberUpdatedState(onTouch)

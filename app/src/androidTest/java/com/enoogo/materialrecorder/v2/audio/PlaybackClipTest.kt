@@ -1,20 +1,43 @@
 package com.enoogo.materialrecorder.v2.audio
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.toArgb
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.audio.player.ExoAudioPlayer
 import com.enoogo.materialrecorder.audio.player.PlayerContractNew
 import com.enoogo.materialrecorder.exception.AppException
 import com.enoogo.materialrecorder.v2.analytics.NoOpAnalyticsTracker
+import com.enoogo.materialrecorder.v2.app.HomeActivity
+import com.enoogo.materialrecorder.v2.app.home.HomeScreenState
+import com.enoogo.materialrecorder.v2.app.home.PlaybackWaveform
+import com.enoogo.materialrecorder.v2.app.home.PlaybackWindow
+import com.enoogo.materialrecorder.v2.app.settings.SettingsScreenAction
+import com.enoogo.materialrecorder.v2.app.settings.WaveformSettings
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
+import com.enoogo.materialrecorder.v2.theme.AppTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackClipTest {
@@ -53,6 +76,124 @@ class PlaybackClipTest {
         }
     }
 
+    @Test fun infoButtonsExplainEachChoiceWithoutSelectingIt() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val selected = mutableStateOf(WaveformMode.CLASSIC)
+        fun match(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                match(child, label)?.let { return it }
+            }
+            return null
+        }
+        fun find(label: String): AccessibilityNodeInfo {
+            for (i in 0..80) {
+                Thread.sleep(50)
+                val root = automation.rootInActiveWindow ?: continue
+                match(root, label)?.let { return it }
+            }
+            error("No node for $label")
+        }
+        fun click(label: String) {
+            var node = find(label)
+            while (!node.isClickable) node = checkNotNull(node.parent)
+            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        ActivityScenario.launch(HomeActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                host.setContent {
+                    AppTheme(darkTheme = false) {
+                        Surface {
+                            Column {
+                                WaveformSettings(selected.value) { action ->
+                                    selected.value = (action as SettingsScreenAction.SetWaveformMode).mode
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val rows = listOf(
+                Triple(WaveformMode.DETAILED, R.string.waveform_detailed, R.string.waveform_detailed_info),
+                Triple(WaveformMode.SINGLE, R.string.waveform_single, R.string.waveform_single_info),
+                Triple(WaveformMode.CLASSIC, R.string.waveform_classic, R.string.waveform_classic_info),
+            )
+            for ((mode, label, help) in rows) {
+                val was = selected.value
+                val text = context.getString(label)
+                click(context.getString(R.string.waveform_mode_info, text))
+                find(context.getString(help))
+                assertEquals(was, selected.value)
+                click(context.getString(R.string.btn_got_it))
+                find(context.getString(R.string.waveform_mode_info, text))
+                click(text)
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                assertEquals(mode, selected.value)
+            }
+        }
+    }
+
+    /** A tiny viewport must never leave empty margins on the first outward frame.
+     * Exercise both the actual IO effect and the Compose canvas, not just the decoder. */
+    @Test fun outwardZoomCoversBothEdges() {
+        val wav = java.io.File(context.filesDir, "hour.wav")
+        org.junit.Assume.assumeTrue(wav.isFile)
+        val full = PlaybackWindow(3_600_000)
+        val viewport = mutableStateOf(full)
+        val state = HomeScreenState(recordPath = wav.path, recordSampleRate = 48000)
+        val drawn = AtomicLong()
+        var waveColor = 0
+        ActivityScenario.launch(HomeActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                host.setContent {
+                    AppTheme(darkTheme = false) {
+                        Surface {
+                            val window = viewport.value
+                            waveColor = MaterialTheme.colorScheme.secondary.toArgb()
+                            PlaybackWaveform(Modifier.fillMaxSize().drawWithContent {
+                                drawContent()
+                                drawn.set(window.span)
+                            }, state, window, { viewport.value = it }, {})
+                        }
+                    }
+                }
+            }
+            fun filled(): Boolean {
+                var covered = false
+                activity.onActivity { host ->
+                    val view = host.findViewById<View>(android.R.id.content)
+                    val w = view.width
+                    val h = view.height
+                    if (w < 10 || h < 10 || drawn.get() != viewport.value.span) return@onActivity
+                    val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    view.draw(Canvas(image))
+                    val y = h / 2 - h / 20
+                    covered = listOf(1, 3, 7, 9).all { x ->
+                        image.getPixel(w * x / 10, y) == waveColor
+                    }
+                    image.recycle()
+                }
+                return covered
+            }
+            assertTrue("No recording-wide waveform", (0..60).any {
+                Thread.sleep(50)
+                filled()
+            })
+            // Allow the cropped view to finish, then expand to a wider uncached region.
+            activity.onActivity { viewport.value = PlaybackWindow(full.duration, 1_800_000, 50) }
+            Thread.sleep(500)
+            for (span in listOf(12_000L, 120_000L, 1_300_000L, full.duration)) {
+                activity.onActivity { viewport.value = PlaybackWindow(full.duration, (full.duration - span) / 2, span) }
+                assertTrue("Missing draw at $span", (0..100).any {
+                    Thread.sleep(10)
+                    drawn.get() == span
+                })
+                assertTrue("Incomplete outward waveform at $span ms", filled())
+            }
+        }
+    }
+
     @Test fun hourLongOverview() = runBlocking {
         val fixtures = listOf("wav", "m4a").map { java.io.File(context.filesDir, "hour.$it") }
         org.junit.Assume.assumeTrue(fixtures.all { it.isFile })
@@ -83,6 +224,39 @@ class PlaybackClipTest {
         }
     }
 
+    @Test fun hourLongModesAndOutwardZoom() = runBlocking {
+        val region = SampleRegion(0, 3_600_000, 1080)
+        val fixtures = listOf("wav", "m4a").map { java.io.File(context.filesDir, "hour.$it") }
+        org.junit.Assume.assumeTrue(fixtures.all { it.isFile })
+        for (file in fixtures) for (mode in WaveformMode.entries) {
+            val session = WaveformSession(file.path, mode)
+            val start = android.os.SystemClock.elapsedRealtime()
+            val first = session.initial(region)
+            val firstMs = android.os.SystemClock.elapsedRealtime() - start
+            val view = session.load(region, false)
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
+            val filled = view.low[0].indices.count { view.low[0][it] <= view.high[0][it] }
+            android.util.Log.i("WaveformTest", "${file.name} $mode first=${firstMs}ms preview=${elapsed}ms filled=$filled/${view.bins}")
+            assertTrue("$mode $file has only $filled bins", filled >= view.bins * .99)
+            if (mode == WaveformMode.SINGLE) {
+                if (file.extension == "wav") assertSame(first, view) else {
+                    assertTrue(first.partialPoints)
+                    assertTrue(first.high[0].indices.count { first.low[0][it] <= first.high[0][it] } in 30..35)
+                    assertEquals(first.low[0].first(), first.high[0].first())
+                    assertEquals(first.low[0].last(), first.high[0].last())
+                    first.low[0].indices.filter { first.low[0][it] == first.high[0][it] }.forEach {
+                        assertEquals(first.low[0][it], view.low[0][it])
+                    }
+                }
+                assertEquals(1080, view.bins)
+                assertSame(view, session.load(region, true))
+            }
+            val detail = session.load(SampleRegion(1_789_053, 1_789_103, 1080), false)
+            assertTrue(detail.hasData())
+            assertSame(view, session.load(region, false))
+        }
+    }
+
     @Test fun compressedClip() = runBlocking {
         // Optional codec fixtures installed on the test device.
         for (extension in listOf("m4a", "3gp")) {
@@ -93,6 +267,11 @@ class PlaybackClipTest {
                 val session = WaveformSession(input.path)
                 val overview = SampleRegion(0, duration, 640)
                 val preview = session.load(overview, false)
+                val points = WaveformSession(input.path, WaveformMode.SINGLE)
+                    .load(SampleRegion(250, duration - 1000, 211), false)
+                assertTrue("Missing $extension single points", points.low[0].indices.count {
+                    points.low[0][it] == points.high[0][it]
+                } >= 209)
                 val exact = session.load(overview, true)
                 val filled = (0 until preview.bins).count { preview.high[0][it] >= preview.low[0][it] }
                 assertTrue("$extension preview covers only $filled of ${preview.bins} bins", filled > preview.bins * .8)

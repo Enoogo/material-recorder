@@ -19,8 +19,24 @@ internal data class SampleRegion(val startMs: Long, val endMs: Long, val columns
     }
 }
 
+/** Interlace expensive packet seeks. Start with widely spaced columns on the exact
+ * same pixel grid, including both edges. Subsequent work skips the points already read. */
+internal class PointSchedule(
+    val columns: Int, private val overview: Boolean, private val known: WaveformSamples?,
+) {
+    private val step = (columns + 31) / 32
+    fun wants(column: Int): Boolean = when {
+        overview -> column % step == 0 || column == columns - 1
+        known == null -> true
+        else -> known.low[0][column] > known.high[0][column]
+    }
+}
+
 /** One signed min/max pair per bin per channel. A one-frame bin is an individual PCM sample. */
-internal class WaveformSamples(val region: SampleRegion, val rate: Int, val channels: Int) {
+internal class WaveformSamples(
+    val region: SampleRegion, val rate: Int, val channels: Int, val single: Boolean = false,
+    val partialPoints: Boolean = false,
+) {
     init {
         require(rate in 1..384000 && channels in 1..8)
         require(region.endMs > region.startMs && region.columns > 0)
@@ -31,14 +47,18 @@ internal class WaveformSamples(val region: SampleRegion, val rate: Int, val chan
     // Anchor bins to the file, not to the finger. Nearby views share exactly the same extrema.
     // Preserve time order when several samples share a pixel. This bounds the polyline
     // to four vertices per column while keeping the transition to individual samples smooth.
-    val stride = if (endFrame - start <= 4L * region.columns) 1 else
+    val stride = if (single || endFrame - start <= 4L * region.columns) 1 else
         Integer.highestOneBit(((endFrame - start) / region.columns).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-    val firstFrame = start / stride * stride
-    val bins = ((endFrame - firstFrame + stride - 1) / stride).toInt()
+    val firstFrame = if (single) (region.startMs * rate + 999) / 1000 else start / stride * stride
+    val bins = if (single) minOf(region.columns.toLong(), endFrame - firstFrame).toInt()
+        else ((endFrame - firstFrame + stride - 1) / stride).toInt()
+    val framesPerBin: Double = if (single) (endFrame - firstFrame).toDouble() / bins else stride.toDouble()
     val low = Array(channels) { ShortArray(bins) { Short.MAX_VALUE } }
     val high = Array(channels) { ShortArray(bins) { Short.MIN_VALUE } }
 
-    fun frame(bin: Int) = minOf(endFrame, firstFrame + bin.toLong() * stride)
+    // Integer division from the absolute origin avoids accumulating rounding error on long files.
+    fun frame(bin: Int) = if (single) firstFrame + (endFrame - firstFrame) * bin / bins
+        else minOf(endFrame, firstFrame + bin.toLong() * stride)
     fun hasData() = low[0].indices.any { low[0][it] <= high[0][it] }
 
     private var scratch = ShortArray(0)
@@ -49,6 +69,25 @@ internal class WaveformSamples(val region: SampleRegion, val rate: Int, val chan
         val begin = maxOf(offset, firstFrame)
         val end = minOf(offset + count, endFrame)
         if (begin >= end) return
+        if (single) {
+            // The codec outputs complete packets. Keep just one frame per requested column.
+            val length = endFrame - firstFrame
+            var i = (((begin - firstFrame) * bins + length - 1) / length).toInt()
+            while (i < bins) {
+                val index = frame(i)
+                if (index >= end) break
+                val base = ((index - offset) * channels).toInt()
+                if (low[0][i] > high[0][i]) {
+                    for (channel in 0 until channels) {
+                        val value = data.get(base + channel)
+                        low[channel][i] = value
+                        high[channel][i] = value
+                    }
+                }
+                i++
+            }
+            return
+        }
         val size = ((end - begin) * channels).toInt()
         if (scratch.size < size) scratch = ShortArray(size)
         data.position(((begin - offset) * channels).toInt())

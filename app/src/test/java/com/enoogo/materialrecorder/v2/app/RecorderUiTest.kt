@@ -4,37 +4,39 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
-import android.view.View
 import android.view.MotionEvent
-import androidx.compose.foundation.layout.fillMaxSize
-import com.enoogo.materialrecorder.v2.app.components.RecordPlaybackPanel
-import com.enoogo.materialrecorder.v2.audio.createWavHeader
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.snapshots.Snapshot
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.material3.Surface
-import com.enoogo.materialrecorder.v2.audio.SampleRegion
-import com.enoogo.materialrecorder.v2.audio.WaveformSamples
-import com.enoogo.materialrecorder.v2.app.info.RecordInfoScreen
-import com.enoogo.materialrecorder.v2.app.info.RecordInfoState
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.sin
-import kotlin.math.PI
-import androidx.compose.ui.Modifier
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import com.enoogo.materialrecorder.v2.app.components.RecordPlaybackPanel
 import com.enoogo.materialrecorder.v2.app.home.*
+import com.enoogo.materialrecorder.v2.app.info.RecordInfoScreen
+import com.enoogo.materialrecorder.v2.app.info.RecordInfoState
 import com.enoogo.materialrecorder.v2.app.records.*
 import com.enoogo.materialrecorder.v2.app.settings.*
+import com.enoogo.materialrecorder.v2.audio.SampleRegion
+import com.enoogo.materialrecorder.v2.audio.WaveformSamples
+import com.enoogo.materialrecorder.v2.audio.createWavHeader
 import com.enoogo.materialrecorder.v2.data.PrefsV2Impl
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
+import com.enoogo.materialrecorder.v2.theme.AppTheme
 import io.mockk.mockk
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
-import com.enoogo.materialrecorder.v2.theme.AppTheme
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +45,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [37], qualifiers = "zh-rCN-w412dp-h892dp-xhdpi")
@@ -98,12 +99,22 @@ class RecorderUiTest {
         }
     }
 
+    @Test fun waveformModes() = render("waveform-modes", false, 416) {
+        Surface(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Column { WaveformSettings(WaveformMode.CLASSIC) {} }
+        }
+    }
+
     @Test fun intermediateTraceIsConnected() {
         // Exercise both sides of the polyline/envelope boundary on an 824 px canvas.
-        for (ms in listOf(21L, 40L, 62L, 84L)) {
-            val samples = WaveformSamples(SampleRegion(0, ms, 824), 48000, 1)
+        for (single in listOf(false, true)) for (ms in listOf(21L, 40L, 62L, 84L)) {
+            val samples = WaveformSamples(SampleRegion(0, ms, 824), 48000, 1, single)
             val pcm = ShortArray((48 * ms).toInt()) { (24000 * sin(2 * PI * it / 88)).toInt().toShort() }
-            samples.addFrames(pcm, 0, pcm.size)
+            if (single) {
+                val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                bytes.asShortBuffer().put(pcm)
+                samples.append(bytes, 0)
+            } else samples.addFrames(pcm, 0, pcm.size)
             Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
                 val activity = controller.get()
                 activity.setContent {
@@ -114,7 +125,7 @@ class RecorderUiTest {
                         }
                     }
                 }
-                val image = capture(activity, "trace-$ms", 400)
+                val image = capture(activity, if (single) "point-$ms" else "trace-$ms", 400)
                 // A steep adjacent slope must touch the previous column, including on the
                 // envelope path. Ignore the horizontal grid line and the three grid ticks.
                 var gaps = 0
@@ -257,6 +268,10 @@ class RecorderUiTest {
                 mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
                 Dispatchers.Unconfined, Dispatchers.Unconfined, activity
             ).apply {
+                for (mode in WaveformMode.entries) {
+                    onAction(SettingsScreenAction.SetWaveformMode(mode))
+                    check(state.value.waveformMode == mode && PrefsV2Impl(activity).waveformMode == mode)
+                }
                 onAction(SettingsScreenAction.SetAutoStop(true))
                 onAction(SettingsScreenAction.SetAutoStopMinutes(150))
             }
@@ -314,7 +329,9 @@ class RecorderUiTest {
         view.draw(Canvas(bitmap))
         val background = bitmap.getPixel(0, 0)
         assertNotEquals(0, background)
-        check((0 until height).any { bitmap.getPixel(412, it) != background })
+        check((0 until height step 2).any { y ->
+            (12 until 812 step 8).any { x -> bitmap.getPixel(x, y) != background }
+        })
         System.getenv("RECORDER_PREVIEW_DIR")?.let { dir ->
             File(dir, "$name.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)

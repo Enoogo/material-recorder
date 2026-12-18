@@ -26,6 +26,12 @@ class RecordingDefaultsTest {
         assertEquals(SampleRate.SR48000, prefs.settingSampleRate)
         assertEquals(ChannelCount.Mono, prefs.settingChannelCount)
         assertEquals(7200000, prefs.maxRecordingDurationMills)
+        assertEquals(WaveformMode.CLASSIC, prefs.waveformMode)
+        for (mode in WaveformMode.entries) {
+            prefs.waveformMode = mode
+            assertEquals(mode, PrefsV2Impl(app).waveformMode)
+        }
+        assertEquals(WaveformMode.CLASSIC, WaveformMode.fromKey("unknown"))
         assertFalse(prefs.autoStopEnabled)
         prefs.autoStopEnabled = true
         prefs.autoStopMinutes = 137

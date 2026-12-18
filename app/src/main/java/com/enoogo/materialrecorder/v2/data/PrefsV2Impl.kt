@@ -18,9 +18,20 @@ package com.enoogo.materialrecorder.v2.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_ACTIVE_RECORD
 import com.enoogo.materialrecorder.AppConstants.PREF_KEY_IS_APP_V2
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_IS_FIRST_RUN
 import com.enoogo.materialrecorder.AppConstants.PREF_KEY_IS_LEGACY_APP_USER
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_KEEP_SCREEN_ON
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_RECORD_COUNTER
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_BITRATE
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_CHANNEL_COUNT
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_NAMING_FORMAT
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_RECORDING_FORMAT
+import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_SAMPLE_RATE
 import com.enoogo.materialrecorder.AppConstants.PREF_NAME
+import com.enoogo.materialrecorder.AppConstantsV2
 import com.enoogo.materialrecorder.v2.DefaultValues
 import com.enoogo.materialrecorder.v2.data.model.AudioSource
 import com.enoogo.materialrecorder.v2.data.model.BitRate
@@ -30,31 +41,21 @@ import com.enoogo.materialrecorder.v2.data.model.NameFormatToken
 import com.enoogo.materialrecorder.v2.data.model.RecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.SampleRate
 import com.enoogo.materialrecorder.v2.data.model.SortOrder
+import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import com.enoogo.materialrecorder.v2.data.model.convertToBitRate
 import com.enoogo.materialrecorder.v2.data.model.convertToChannelCount
 import com.enoogo.materialrecorder.v2.data.model.convertToNameFormat
 import com.enoogo.materialrecorder.v2.data.model.convertToNameFormatTokens
-import com.enoogo.materialrecorder.v2.data.model.serialize
 import com.enoogo.materialrecorder.v2.data.model.convertToRecordingFormat
 import com.enoogo.materialrecorder.v2.data.model.convertToSampleRate
 import com.enoogo.materialrecorder.v2.data.model.convertToSortOrder
+import com.enoogo.materialrecorder.v2.data.model.serialize
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
-import androidx.core.content.edit
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_ACTIVE_RECORD
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_IS_FIRST_RUN
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_KEEP_SCREEN_ON
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_RECORD_COUNTER
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_BITRATE
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_CHANNEL_COUNT
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_NAMING_FORMAT
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_RECORDING_FORMAT
-import com.enoogo.materialrecorder.AppConstants.PREF_KEY_SETTING_SAMPLE_RATE
-import com.enoogo.materialrecorder.AppConstantsV2
 
 /**
  * App V2 preferences implementation
@@ -312,6 +313,10 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
                 putInt(PREF_KEY_SETTING_AUDIO_SOURCE, value.value)
             }
         }
+
+    override var waveformMode: WaveformMode
+        get() = WaveformMode.fromKey(sharedPreferences.getString("waveform_mode", null))
+        set(value) { sharedPreferences.edit { putString("waveform_mode", value.key) } }
 
     override var autoStopEnabled: Boolean
         get() = sharedPreferences.getBoolean("auto_stop_enabled", false)
