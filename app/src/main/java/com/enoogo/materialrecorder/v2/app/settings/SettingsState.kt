@@ -44,6 +44,8 @@ data class SettingsState(
     val appName: String,
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
+    val autoStopEnabled: Boolean = false,
+    val autoStopMinutes: Int = 60,
     // Audio source selection
     val selectedAudioSource: AudioSource = AudioSource.MIC,
     val audioSourceOptions: List<AudioSource> = AudioSource.entries,

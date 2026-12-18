@@ -10,12 +10,11 @@ internal data class PlaybackWindow(val duration: Long, val start: Long = 0, val 
 
     fun time(fraction: Float) = start + (span * fraction.coerceIn(0f, 1f).toDouble()).roundToLong()
 
-    fun zoom(scale: Float, focus: Float, position: Long): PlaybackWindow {
+    fun zoom(scale: Float, focus: Float): PlaybackWindow {
         if (duration <= 0 || scale <= 0 || !scale.isFinite()) return this
         val width = (span / scale.toDouble()).roundToLong().coerceIn(1L, duration)
-        val left = start + ((span - width) * focus.coerceIn(0f, 1f)).roundToLong()
-        // Keep the red playhead in view even if the pinch is near an edge.
-        return copy(span = width, start = left.coerceIn(position - width, position).coerceIn(0, duration - width))
+        val left = start + ((span - width) * focus.coerceIn(0f, 1f).toDouble()).roundToLong()
+        return copy(span = width, start = left.coerceIn(0, duration - width))
     }
 
     fun follow(position: Long): PlaybackWindow {

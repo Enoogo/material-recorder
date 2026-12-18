@@ -2,7 +2,7 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.1.1/Material-Recorder-1.1.1.apk">下载 1.1.1 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.2.0/Material-Recorder-1.2.0.apk">下载 1.2.0 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
@@ -19,7 +19,7 @@
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.1.1](https://github.com/Enoogo/material-recorder/releases/tag/1.1.1) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.2.0](https://github.com/Enoogo/material-recorder/releases/tag/1.2.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
@@ -29,18 +29,16 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
 
 ## 从整段录音放大到采样点
 
-首页打开录音时会显示整段波形。先轻点波形移到想看的位置，暂停播放，再反复用两指分开放大。单指横拖可以查看相邻片段，双指捏合可缩小。进度条两端始终对应可见时间范围。录音列表的小播放器保留原来的操作。
+在首页用两指分开放大，捏合缩小。第二根手指按下时，两指中点对应的声音位置就固定下来。缩放时即使手指向一侧偏移，这个位置也不会跟着移动。暂停播放后可以把红色播放线移出视野，轻点波形重新定位。单指横拖可以查看相邻片段，进度条两端对应可见时间范围。
 
 <p align="center">
   <img src="Pictures/samples.png" width="86%" alt="48 kHz 单声道示例，横轴为 1 毫秒，圆点标出 48 个采样值">
   <br><sub>采样率为 48 kHz 时，1 毫秒内每声道有 48 个采样点。中间横线表示零振幅。</sub>
 </p>
 
-| 查看范围 | 波形如何显示 |
-| --- | --- |
-| 整段概览或超过 60 秒 | 使用预先生成的峰值，方便快速找到有声音的部分 |
-| 放大至 60 秒以内 | 从文件读取局部音频，按声道分别显示正负振幅，保留各区间内的最高和最低值 |
-| 继续放大，最小至 1 毫秒 | 屏幕间距足够时，用圆点标出每个采样值。立体声上方是左声道，下方是右声道 |
+- **查看整段或局部时**，应用按屏幕宽度读取音频，在不同位置抽取一小段连续采样，分别显示各声道的正负峰值。放得越大，跳过的范围越小。立体声的左声道在上，右声道在下。
+- **松手后**，应用在后台补齐可见范围内的峰值。预览时很短的声音可能暂时看不见，长录音需要更多时间补齐。再次操作会中断补齐，离开录音时释放内存缓存。新录音无需生成永久波形文件。
+- **放大到毫秒时**，屏幕间距足够就会用圆点标出各采样值。最小显示范围为 1 毫秒。
 
 WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采样值，有损压缩前的信号无法还原。打点、播放定位和片段导出以毫秒为单位。
 
@@ -49,6 +47,14 @@ WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采�
 1. 播放或暂停时，点带加号的书签，在红线处打点。再次点击设置第二个点，之后每次点击都会替换最早的点。
 2. 点循环按钮，从两个点中时间较早的一个开始循环。再点一次恢复正常播放。重新打点或跳到区间外也会退出循环。
 3. 点下载按钮，选择保存位置，将两点之间的原速音频另存为 16 位 PCM WAV。无需先开启循环。导出的文件不带原录音的描述或地址。
+
+## 自动停止录音
+
+在设置的「录音时长」下方开启「自动停止录音」，点「自动停止时长」输入小时和分钟。默认关闭，首次开启时为 1 小时，可选 1 分钟至 23 小时 59 分钟。
+
+<p align="center"><img src="Pictures/durations.png" alt="每段录音 2 小时，累计 2 小时 30 分钟后自动停止" width="412"></p>
+
+「录音时长」决定单个文件的长度。「自动停止时长」累计本次录音的所有分段，暂停不计时。例如按图中设置，录满 2 小时会保存第一段，再录 30 分钟就会保存第二段并结束。如果两个时间同时到达，应用会直接保存并停止。
 
 ## 给录音保存地址
 
@@ -118,6 +124,7 @@ WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采�
 | 采样率 | 48 kHz |
 | 声道 | 单声道 |
 | 每段时长 | 2 小时，到时保存并继续录制下一段 |
+| 自动停止录音 | 关闭 |
 | 录音结束 | 自动保存，不弹出重命名对话框 |
 
 按默认参数，每分钟约占 5.76 MB，连续录制两小时约占 691 MB。若要节省空间，可在设置里改用 M4A。

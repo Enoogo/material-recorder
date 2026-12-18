@@ -74,6 +74,7 @@ import androidx.lifecycle.flowWithLifecycle
 import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.util.TimeUtils
 import com.enoogo.materialrecorder.v2.app.ComposableLifecycle
+import com.enoogo.materialrecorder.v2.audio.WaveformSamples
 import com.enoogo.materialrecorder.v2.app.DeleteDialog
 import com.enoogo.materialrecorder.v2.app.EditDescriptionDialog
 import com.enoogo.materialrecorder.v2.app.RenameAlertDialog
@@ -105,7 +106,8 @@ internal fun HomeScreen(
     showLostRecordsScreen: (Record) -> Unit,
     uiState: HomeScreenState,
     event: SharedFlow<HomeScreenEvent?>,
-    onAction: (HomeScreenAction) -> Unit
+    onAction: (HomeScreenAction) -> Unit,
+    previewSamples: WaveformSamples? = null,
 ) {
 
     ComposableLifecycle { _, lifecycleEvent ->
@@ -343,18 +345,19 @@ internal fun HomeScreen(
                 Spacer(modifier = Modifier.width(24.dp))
                 ProgressPanel(text = stringResource(R.string.import_progress))
             }
-            if (uiState.isShowRecordProcessing) {
-                Spacer(modifier = Modifier.width(24.dp))
-                ProgressPanel(text = stringResource(R.string.record_processing))
-            }
         }
     }
     val wave = uiState.waveformState
     val viewport = remember(uiState.recordId, wave.durationMills) {
         mutableStateOf(PlaybackWindow(wave.durationMills.coerceAtLeast(0)))
     }
-    val visible = viewport.value.follow(wave.progressMills)
-    androidx.compose.runtime.SideEffect { viewport.value = visible }
+    val touching = remember(uiState.recordId) { mutableStateOf(false) }
+    val visible = viewport.value
+    if (uiState.showPause && !uiState.isSeek) {
+        LaunchedEffect(wave.progressMills) {
+            if (!touching.value) viewport.value = viewport.value.follow(wave.progressMills)
+        }
+    }
     val playingRecord = !uiState.isRecording() && uiState.isShowWaveform
     val waveformPanel: @Composable (waveformHeight: Dp) -> Unit = { waveformHeight ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -372,7 +375,8 @@ internal fun HomeScreen(
                         onSeekEnd = { onAction(HomeScreenAction.OnSeekEnd(it)) }
                     )
                 } else {
-                    PlaybackWaveform(modifier, uiState, visible, { viewport.value = it }, onAction)
+                    PlaybackWaveform(modifier, uiState, visible, { viewport.value = it }, onAction,
+                        previewSamples = previewSamples, onTouch = { touching.value = it })
                     HomePlaybackControls(uiState, onAction)
                 }
             } else {
@@ -400,7 +404,7 @@ internal fun HomeScreen(
             },
             if (playingRecord) visible.label(visible.start) else uiState.startTime,
             if (playingRecord) visible.label(visible.end) else uiState.endTime,
-            visible.fraction(wave.progressMills),
+            visible.fraction(wave.progressMills).coerceIn(0f, 1f),
             playingRecord,
             playingRecord,
             onRenameClick = { showRenameDialog.value = true },
@@ -763,19 +767,6 @@ fun HomeScreenShowRecordingProgressPreview() {
             showStop = false,
             recordName = stringResource(R.string.recording_progress),
             recordInfo = "1.5 MB, mp4, 192 kbps, 48 kHz",
-        ),
-        MutableSharedFlow(), {},
-    )
-}
-
-@Preview
-@Composable
-fun HomeScreenRecordProcessingPreview() {
-    HomeScreen(
-        {}, {}, {}, {},
-        uiState = HomeScreenState(
-            isShowRecordProcessing = true,
-            isShowWaveform = false,
         ),
         MutableSharedFlow(), {},
     )

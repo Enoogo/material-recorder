@@ -33,11 +33,9 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import android.content.res.Resources
-import com.enoogo.materialrecorder.ARApplication
 import com.enoogo.materialrecorder.AppConstants
 import com.enoogo.materialrecorder.AppConstantsV2
 import com.enoogo.materialrecorder.R
-import com.enoogo.materialrecorder.app.DecodeService
 import com.enoogo.materialrecorder.app.tile.RecordingTileState
 import com.enoogo.materialrecorder.audio.AudioDecoder
 import com.enoogo.materialrecorder.audio.player.PlayerContractNew
@@ -204,21 +202,10 @@ class AudioRecordingService : Service() {
      * from the front, creating a moving-waveform effect.
      */
     private val recordingAmplitudes = LinkedList<Int>()
+    private var limits = RecordingLimits(0, null)
 
     /** Total number of amplitude samples received during the current recording session. */
     private var totalRecordingSampleCount: Int = 0
-
-    /**
-     * Full-session amplitude accumulator. Stays memory-bounded via progressive pair-averaging
-     * halving. Used to persist an initial waveform on the [Record] immediately after recording
-     * stops, before [DecodeService] replaces it with the fully decoded version.
-     *
-     * Initialised lazily so [ARApplication.longWaveformSampleCount] is resolved after
-     * [Application.onCreate] has run.
-     */
-    private val recordingFullDataBuffer: RecordingWaveformBuffer by lazy {
-        RecordingWaveformBuffer(ARApplication.longWaveformSampleCount)
-    }
 
     /**
      * The projection backing an in-progress system-audio recording, plus the callback registered
@@ -300,6 +287,10 @@ class AudioRecordingService : Service() {
                 serviceScope.launch {
                     val recordName = prefs.settingNamingFormat.getNewRecordName(prefs)
                     resetRecordedRecordPartCounter()
+                    limits = RecordingLimits(
+                        prefs.maxRecordingDurationMills,
+                        if (prefs.autoStopEnabled) prefs.autoStopMinutes * 60_000 else null
+                    )
                     prefs.recordedRecordBaseName = recordName
                     handleStartRecording(recordName)
                 }
@@ -366,7 +357,6 @@ class AudioRecordingService : Service() {
                         recordingAmplitudes.clear()
                         totalRecordingSampleCount = 0
                         lastAvailableSpaceCheckTime = 0L
-                        recordingFullDataBuffer.reset()
                         _recordingState.value = _recordingState.value.copy(
                             recordingState = RecordingState.STARTED,
                             amplitudes = intArrayOf(),
@@ -530,16 +520,8 @@ class AudioRecordingService : Service() {
             if (recordingAmplitudes.size > recordingAmplitudeBufferSize) {
                 recordingAmplitudes.removeFirst()
             }
-
-            // Feed the full-session buffer with raw (unscaled) amplitude values so the
-            // persisted waveform stays in the 0–32767 range expected by WaveformStaticWidget.
-            recordingFullDataBuffer.add(amplitude)
         }
         totalRecordingSampleCount = newSampleCount
-
-//        // Feed the full-session buffer with raw (unscaled) amplitude values so the
-//        // persisted waveform stays in the 0–32767 range expected by WaveformStaticWidget.
-//        repeat(samplesToAdd) { recordingFullDataBuffer.add(amplitude) }
 
         val amps = recordingAmplitudes.toIntArray()
         val waveformDataOffset =
@@ -667,7 +649,7 @@ class AudioRecordingService : Service() {
                 isBookmarked = false,
                 isWaveformProcessed = false,
                 isMovedToRecycle = false,
-                amps = IntArray(ARApplication.longWaveformSampleCount),
+                amps = intArrayOf(),
                 description = recordingDescription(
                     actualRecordName, prefs.autoDescription, prefs.descriptionFormat,
                     recordFile.lastModified(), (prefs.recordCounter - 1).coerceAtLeast(1),
@@ -706,7 +688,7 @@ class AudioRecordingService : Service() {
                 channelCount = channelCount,
                 sampleRate = sampleRate,
                 bitrate = bitrate,
-                maxRecordingDurationMills = prefs.maxRecordingDurationMills,
+                maxRecordingDurationMills = limits.nextLimitMs,
                 audioInput = audioInput,
             )
             return id
@@ -889,30 +871,36 @@ class AudioRecordingService : Service() {
         audioRecorder.stopRecording()
     }
 
-    private suspend fun handleRecordingStopped(isNotMaxDurationHandling: Boolean = true) {
+    private suspend fun handleRecordingStopped(limitReached: Boolean = false): Boolean {
         // - Read recorded file info
         // - Update recorded file duration, size, format, bitrate, sample rate, channel count
         // - Move updated to recycle if requested to delete the record, otherwise set it as active record
-        withContext(ioDispatcher) {
+        return withContext(ioDispatcher) {
+            var startNextPart = false
             val recordedRecordId = prefs.recordedRecordId
             prefs.recordedRecordId = -1
             if (recordedRecordId >= 0) {
                 val original = recordsDataSource.getRecord(recordedRecordId)
                 if (original != null) {
+                    val file = File(original.path)
+                    val info = AudioDecoder.readRecordInfo(file)
+                    val split = limitReached && limits.shouldContinue(
+                        info.duration / 1000,
+                        original.format == RecordingFormat.Wav.value && file.length() >= MAX_WAV_DATA_BYTES
+                    )
                     // Finalize the first segment name before writing the title and comment.
-                    val record = if (!isNotMaxDurationHandling && prefs.recordedRecordPartCounter == 1) {
+                    val record = if (split && prefs.recordedRecordPartCounter == 1) {
                         val partName = getPartName(original.name, 1)
                         val part = if (original.description == original.name && prefs.descriptionFormat == null) {
                             original.copy(description = partName)
                         } else original
                         if (recordsDataSource.renameRecord(part, partName)) {
-                            val file = File(original.path)
                             part.copy(name = partName, path = File(file.parentFile, "$partName.${file.extension}").absolutePath)
                         } else original
                     } else original
                     // Give short recordings a bounded grace period, never delay a part switch.
                     val lookup = location.takeIf { prefs.autoLocation }
-                    if (lookup != null && isNotMaxDurationHandling) {
+                    if (lookup != null && !split) {
                         kotlinx.coroutines.withTimeoutOrNull(1500L) { locationJob?.join() }
                     }
                     locationJob?.cancel()
@@ -920,7 +908,6 @@ class AudioRecordingService : Service() {
                     val address = lookup?.result().orEmpty()
                     location = null
                     val output = File(record.path)
-                    val info = AudioDecoder.readRecordInfo(output)
                     if (isDescriptionFileWriteSupported(record.format)) {
                         output.writeTags(
                             record.name, prefs.recordAuthorName,
@@ -936,10 +923,6 @@ class AudioRecordingService : Service() {
                         sampleRate = info.sampleRate,
                         channelCount = info.channelCount,
                         bitrate = if (record.format.convertToRecordingFormat()?.hasBitrate == true) info.bitrate else 0,
-                        // Persist the full-session amplitude data captured during recording as
-                        // the initial waveform. Gives the UI an immediate waveform to display
-                        // while DecodeService runs in the background to produce the final version.
-                        amps = recordingFullDataBuffer.downsampleToIntArray(),
                     )
                     val success = recordsDataSource.updateRecord(recordUpdated)
                     _recordingState.value = _recordingState.value.copy(
@@ -947,22 +930,17 @@ class AudioRecordingService : Service() {
                     )
                     if (success) {
                         prefs.activeRecordId = recordedRecordId
-                        //Record saved successfully
+                        startNextPart = split
                         emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
                             if (lookup != null && address.isBlank()) {
                                 getString(R.string.saved_without_location, getString(lookup.issue))
                             } else getString(R.string.msg_recording_saved_with_name, record.name)
                         ))
-                        if (isNotMaxDurationHandling) {
+                        if (!split) {
                             emitEvent(AudioRecordingServiceEvent.RecordingStopped(
                                 recordId = recordedRecordId,
                                 recordName = record.name,
                             ))
-                            decodeRecord(
-                                recordId = recordUpdated.id,
-                                path = recordUpdated.path,
-                                durationMills = recordUpdated.durationMills,
-                            )
                         }
                     } else {
                         //Failed to save record
@@ -976,11 +954,12 @@ class AudioRecordingService : Service() {
                         applicationContext.getString(R.string.msg_save_recording_failed)
                     ))
                 }
-                if (isNotMaxDurationHandling) {
+                if (!startNextPart) {
                     resetRecordedRecordPartCounter()
                     stopForegroundService()
                 }
             }
+            startNextPart
         }
     }
 
@@ -990,7 +969,7 @@ class AudioRecordingService : Service() {
      * The audio itself survives such a failure - only the index the player needs is missing - so
      * the file goes through the same restoration the broken-record dialog runs after a
      * force-kill. On success the record is completed the way [handleRecordingStopped] completes
-     * a normal one: metadata read back from the recovered file, waveform queued for decoding and
+     * a normal one: metadata read back from the recovered file and
      * the record made active. Returns false when nothing playable came back, leaving the caller
      * to report the failure to the user.
      */
@@ -1009,11 +988,6 @@ class AudioRecordingService : Service() {
                 return@withContext false
             }
             analyticsTracker.trackBrokenRecordRestoreSuccess(format = recovered.format)
-            // Keep the waveform captured while recording, same as the normal stop path does -
-            // it gives the UI something to draw until DecodeService replaces it.
-            recordsDataSource.updateRecord(
-                recovered.copy(amps = recordingFullDataBuffer.downsampleToIntArray())
-            )
             prefs.activeRecordId = recordId
             _recordingState.value = _recordingState.value.copy(
                 recordingState = RecordingState.STOPPED,
@@ -1025,11 +999,6 @@ class AudioRecordingService : Service() {
                 recordId = recordId,
                 recordName = recovered.name,
             ))
-            decodeRecord(
-                recordId = recovered.id,
-                path = recovered.path,
-                durationMills = recovered.durationMills,
-            )
             resetRecordedRecordPartCounter()
             true
         }
@@ -1044,20 +1013,10 @@ class AudioRecordingService : Service() {
         releaseMediaProjection()
         recordingAmplitudes.clear()
         totalRecordingSampleCount = 0
-        recordingFullDataBuffer.reset()
         _recordingState.value = RecordingServiceState()
         stopNotificationUpdates()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    private fun decodeRecord(recordId: Long, path: String, durationMills: Long) {
-        DecodeService.startNotificationV2(
-            applicationContext,
-            recordId,
-            path,
-            durationMills
-        )
     }
 
     private fun startNotificationUpdates() {
@@ -1162,7 +1121,7 @@ class AudioRecordingService : Service() {
 
     private suspend fun handleMaxDurationReachedInternal() {
         // Save the current recording first
-        handleRecordingStopped(isNotMaxDurationHandling = false)
+        if (!handleRecordingStopped(limitReached = true)) return
 
         val partCounter = prefs.recordedRecordPartCounter
         val activeRecord = withContext(ioDispatcher) {
@@ -1172,11 +1131,6 @@ class AudioRecordingService : Service() {
         activeRecord?.let {
             val baseName = prefs.recordedRecordBaseName
             if (baseName != null) {
-                decodeRecord(
-                    recordId = it.id,
-                    path = it.path,
-                    durationMills = it.durationMills
-                )
                 val incrementedPart = partCounter + 1
 
                 // Get record part name for the next part and start recording

@@ -39,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,11 +58,18 @@ import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.util.TimeUtils
 import com.enoogo.materialrecorder.v2.app.EditDescriptionDialog
 import com.enoogo.materialrecorder.v2.app.InfoItem
-import com.enoogo.materialrecorder.v2.app.isDescriptionFileWriteSupported
 import com.enoogo.materialrecorder.v2.app.TEST_WAVEFORM_DATA
 import com.enoogo.materialrecorder.v2.app.TitleBar
 import com.enoogo.materialrecorder.v2.app.components.MAX_CONTENT_WIDTH_NARROW
 import com.enoogo.materialrecorder.v2.app.info.widget.WaveformStaticWidget
+import com.enoogo.materialrecorder.v2.app.isDescriptionFileWriteSupported
+import com.enoogo.materialrecorder.v2.audio.SampleRegion
+import com.enoogo.materialrecorder.v2.audio.WaveformSession
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 @Composable
 fun RecordInfoScreen(
@@ -114,12 +122,7 @@ internal fun RecordInfoScreenContent(
                 ) {
                     Spacer(modifier = Modifier.size(8.dp))
                     if (recordInfo != null) {
-                        if (recordInfo.amps.isNotEmpty()) {
-                            WaveformStaticWidget(
-                                amps = recordInfo.amps,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            )
-                        }
+                        RecordOverview(recordInfo)
                         InfoItem(stringResource(R.string.rec_name), recordInfo.name)
 
                         InfoItem(stringResource(R.string.record_address),
@@ -303,4 +306,34 @@ fun RecordInfoScreenLoadingPreview() {
             amps = TEST_WAVEFORM_DATA,
         ),
     )
+}
+
+
+/** Old records can still contain a thumbnail. For new recordings read only a quick preview. */
+@Composable
+private fun RecordOverview(record: RecordInfoState) {
+    var amps by remember(record.id, record.location) { mutableStateOf(record.amps) }
+    LaunchedEffect(record.id, record.location) {
+        if (amps.isNotEmpty() || record.duration <= 0) return@LaunchedEffect
+        try {
+            amps = withContext(Dispatchers.IO) {
+                val data = WaveformSession(record.location)
+                    .load(SampleRegion(0, record.duration, 360), precise = false)
+                IntArray(data.bins) { bin ->
+                    var peak = 0
+                    for (c in 0 until data.channels) {
+                        if (data.low[c][bin] <= data.high[c][bin]) {
+                            peak = maxOf(peak, abs(data.low[c][bin].toInt()), abs(data.high[c][bin].toInt()))
+                        }
+                    }
+                    peak
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "Record overview unavailable")
+        }
+    }
+    WaveformStaticWidget(amps, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }

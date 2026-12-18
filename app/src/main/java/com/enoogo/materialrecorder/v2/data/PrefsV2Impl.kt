@@ -313,6 +313,14 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
             }
         }
 
+    override var autoStopEnabled: Boolean
+        get() = sharedPreferences.getBoolean("auto_stop_enabled", false)
+        set(value) { sharedPreferences.edit { putBoolean("auto_stop_enabled", value) } }
+
+    override var autoStopMinutes: Int
+        get() = sharedPreferences.getInt("auto_stop_minutes", 60).coerceIn(1, 1439)
+        set(value) { sharedPreferences.edit { putInt("auto_stop_minutes", value.coerceIn(1, 1439)) } }
+
     override var maxRecordingDurationMills: Int
         get() = sharedPreferences.getInt(
             PREF_KEY_MAX_RECORDING_DURATION_MILLS,

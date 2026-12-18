@@ -88,6 +88,8 @@ interface PrefsV2 {
     var settingAudioSource: AudioSource
 
     var maxRecordingDurationMills: Int
+    var autoStopEnabled: Boolean
+    var autoStopMinutes: Int
 
     var recordAuthorName: String
 

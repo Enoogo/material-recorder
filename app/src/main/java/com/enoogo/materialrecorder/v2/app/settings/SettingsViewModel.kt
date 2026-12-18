@@ -148,6 +148,8 @@ internal class SettingsViewModel @Inject constructor(
             appName = context.getString(R.string.app_name),
             appVersion = context.getString(R.string.version, AndroidUtils.getAppVersion(context)),
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
+            autoStopEnabled = prefs.autoStopEnabled,
+            autoStopMinutes = prefs.autoStopMinutes,
             recordAuthorName = prefs.recordAuthorName,
             autoDescription = prefs.autoDescription,
             autoLocation = prefs.autoLocation,
@@ -440,6 +442,16 @@ internal class SettingsViewModel @Inject constructor(
             is SettingsScreenAction.SelectChannelCount -> selectChannelCount(action.value)
             is SettingsScreenAction.SetMaxRecordingDuration -> setMaxRecordingDuration(action.durationMinutes)
             is SettingsScreenAction.SetAudioSource -> setAudioSource(action.audioSource)
+            is SettingsScreenAction.SetAutoStop -> {
+                prefs.autoStopEnabled = action.enabled
+                _state.value = _state.value.copy(autoStopEnabled = action.enabled)
+            }
+            is SettingsScreenAction.SetAutoStopMinutes -> {
+                if (action.minutes in 1..1439) {
+                    prefs.autoStopMinutes = action.minutes
+                    _state.value = _state.value.copy(autoStopMinutes = action.minutes)
+                }
+            }
             is SettingsScreenAction.SetAutoLocation -> {
                 prefs.autoLocation = action.enabled
                 _state.value = _state.value.copy(autoLocation = action.enabled)
@@ -516,6 +528,8 @@ internal sealed class SettingsScreenAction {
     data class SelectSampleRate(val value: SampleRate) : SettingsScreenAction()
     data class SelectBitrate(val value: BitRate) : SettingsScreenAction()
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
+    data class SetAutoStop(val enabled: Boolean) : SettingsScreenAction()
+    data class SetAutoStopMinutes(val minutes: Int) : SettingsScreenAction()
     data class SetMaxRecordingDuration(val durationMinutes: Int) : SettingsScreenAction()
     data class SetAudioSource(val audioSource: AudioSource) : SettingsScreenAction()
     data class SetAutoLocation(val enabled: Boolean) : SettingsScreenAction()

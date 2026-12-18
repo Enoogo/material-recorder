@@ -218,6 +218,7 @@ internal fun SettingsScreen(
                     onAction = onAction,
                     enabled = uiState.isRecordingSettingEditable,
                 )
+                AutoStopSettings(uiState, onAction)
                 Spacer(modifier = Modifier.size(8.dp))
                 InfoTextView(
                     stringResource(
@@ -253,11 +254,29 @@ internal fun SettingsScreen(
 }
 
 @Composable
+internal fun AutoStopSettings(state: SettingsState, onAction: (SettingsScreenAction) -> Unit) {
+    SettingsItemCheckBox(
+        state.autoStopEnabled, stringResource(R.string.auto_stop), R.drawable.ic_tile_stop,
+        { onAction(SettingsScreenAction.SetAutoStop(it)) },
+        enabled = state.isRecordingSettingEditable
+    )
+    if (state.autoStopEnabled) {
+        MaxDurationSettingRow(
+            currentValue = state.autoStopMinutes,
+            onAction = onAction,
+            enabled = state.isRecordingSettingEditable,
+            autoStop = true,
+        )
+    }
+}
+
+@Composable
 internal fun MaxDurationSettingRow(
     currentValue: Int,
     onAction: (SettingsScreenAction) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    autoStop: Boolean = false,
 ) {
     val showDialog = remember { mutableStateOf(false) }
 
@@ -266,6 +285,7 @@ internal fun MaxDurationSettingRow(
     val minutes = currentValue % 60
 
     MaxDurationSettingItem(
+        autoStop = autoStop,
         currentHours = hours,
         currentMinutes = minutes,
         onClick = { showDialog.value = true },
@@ -275,12 +295,14 @@ internal fun MaxDurationSettingRow(
 
     if (showDialog.value) {
         DurationPickerDialog(
+            autoStop = autoStop,
             currentHours = hours,
             currentMinutes = minutes,
             onDismiss = { showDialog.value = false },
             onConfirm = { newHours, newMinutes ->
                 val totalMinutes = (newHours * 60) + newMinutes
-                onAction(SettingsScreenAction.SetMaxRecordingDuration(totalMinutes))
+                onAction(if (autoStop) SettingsScreenAction.SetAutoStopMinutes(totalMinutes)
+                    else SettingsScreenAction.SetMaxRecordingDuration(totalMinutes))
                 showDialog.value = false
             }
         )
@@ -326,13 +348,14 @@ fun MaxDurationSettingItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    autoStop: Boolean = false,
 ) {
     androidx.compose.material3.ListItem(
         modifier = modifier.clickable(enabled = enabled, onClick = onClick)
             .alpha(if (enabled) 1f else DISABLED_ALPHA),
         leadingContent = { Icon(painterResource(R.drawable.ic_access_time), null) },
-        headlineContent = { Text(stringResource(R.string.recording_duration)) },
-        supportingContent = { Text(stringResource(R.string.recording_duration_subtitle)) },
+        headlineContent = { Text(stringResource(if (autoStop) R.string.auto_stop_after else R.string.recording_duration)) },
+        supportingContent = { Text(stringResource(if (autoStop) R.string.auto_stop_hint else R.string.recording_duration_subtitle)) },
         trailingContent = {
             Text(formatDurationDisplay(currentHours, currentMinutes),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

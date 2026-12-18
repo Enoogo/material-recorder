@@ -8,23 +8,25 @@ import org.junit.Test
 class PlaybackWindowTest {
     @Test fun pinchAndSliderUseSameBounds() {
         val full = PlaybackWindow(60_000)
-        val zoom = full.zoom(4f, .5f, 30_000)
+        val zoom = full.zoom(4f, .5f)
         assertEquals(22500L, zoom.time(0f))
         assertEquals(37500L, zoom.time(1f))
         assertEquals(30000L, zoom.time(.5f))
-        assertEquals(full, zoom.zoom(.1f, .9f, 30000))
+        assertEquals(full, zoom.zoom(.1f, .9f))
         assertEquals(60_000L, zoom.follow(59_500).end)
         assertEquals(0L, zoom.follow(0).start)
-        assertEquals(1L, full.zoom(100000f, .8f, 0).end)
+        assertEquals(48000L, full.zoom(100000f, .8f).time(.8f))
+        assertEquals(45000L, full.zoom(4f, 1f).start)
+        assertEquals(0L, full.zoom(4f, 0f).start)
     }
 
     @Test fun aMillisecondAtTheEndOfALongFile() {
         val full = PlaybackWindow(7_200_000)
-        val span = full.zoom(9_000_000f, .5f, full.duration)
+        val span = full.zoom(9_000_000f, 1f)
         assertEquals(7_199_999L, span.start)
         assertEquals(full.duration, span.time(1f))
         assertEquals(48L, (span.end - span.start) * 48000 / 1000)
-        assertEquals(2, span.zoom(.5f, .5f, span.start).span)
+        assertEquals(2, span.zoom(.5f, .5f).span)
     }
 
     @Test fun marksExpireInInsertionOrder() {

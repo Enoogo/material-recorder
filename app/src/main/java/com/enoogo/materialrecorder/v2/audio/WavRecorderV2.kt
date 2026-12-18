@@ -36,7 +36,7 @@ import javax.inject.Singleton
  * max-duration hit, so [AudioRecordingService] rolls over into the next numbered part and no
  * audio is lost.
  */
-private const val MAX_WAV_DATA_BYTES = 2_147_000_000L
+internal const val MAX_WAV_DATA_BYTES = 2_147_000_000L
 
 @Singleton
 class WavRecorderV2 @Inject constructor(

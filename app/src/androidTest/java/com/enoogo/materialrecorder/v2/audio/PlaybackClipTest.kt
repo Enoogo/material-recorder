@@ -41,7 +41,7 @@ class PlaybackClipTest {
         val file = files.newFile("stereo.wav")
         file.writeBytes(createWavHeader(384000, 384036, 48000, 2, 192000) + signal.array())
         val region = checkNotNull(SampleRegion.forWindow(1351, 1, 2000))
-        val samples = loadSamples(file.path, region)
+        val samples = WaveformSession(file.path).load(region, precise = true)
         assertEquals(1, samples.stride)
         assertEquals(2, samples.channels)
         assertEquals(48000, samples.rate)
@@ -58,11 +58,23 @@ class PlaybackClipTest {
         for (extension in listOf("m4a", "3gp")) {
             val input = java.io.File(context.filesDir, "test.$extension")
             if (!input.isFile) continue
+            val duration = com.enoogo.materialrecorder.audio.AudioDecoder.readRecordInfo(input).duration / 1000
+            if (duration > 12_000) {
+                val session = WaveformSession(input.path)
+                val overview = SampleRegion(0, duration, 640)
+                val preview = session.load(overview, false)
+                val exact = session.load(overview, true)
+                val filled = (0 until preview.bins).count { preview.high[0][it] >= preview.low[0][it] }
+                assertTrue("$extension preview covers only $filled of ${preview.bins} bins", filled > preview.bins * .8)
+                assertTrue(exact.high[0].takeLast(16).any { it > 0 })
+                assertTrue(exact.high[0].take(16).any { it > 0 })
+                assertSame(exact, session.load(overview, false))
+            }
             val clip = files.newFile("clip-$extension.wav")
             decodeSelection(input.path, 100L..300L, clip)
             assertTrue(clip.length() > 44)
-            val samples = loadSamples(input.path, SampleRegion(100, 300, true))
-            val head = loadSamples(input.path, SampleRegion(0, 500, true))
+            val samples = WaveformSession(input.path).load(SampleRegion(100, 300, 48000), precise = true)
+            val head = WaveformSession(input.path).load(SampleRegion(0, 500, 48000), precise = true)
             assertTrue("$extension missing samples at the beginning", head.low[0].take(500).any { it < 0 })
             assertTrue("$extension missing PCM frames", (0 until head.bins).all {
                 head.low[0][it] <= head.high[0][it]

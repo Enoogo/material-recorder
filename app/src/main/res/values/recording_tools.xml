@@ -17,4 +17,7 @@
     <string name="samples_info">%1$d Hz · %2$d samples per channel</string>
     <string name="samples_loading">Reading samples…</string>
     <string name="samples_missing">Sample detail unavailable</string>
+    <string name="auto_stop">Auto-stop recording</string>
+    <string name="auto_stop_after">Stop after</string>
+    <string name="auto_stop_hint">Total recording time across files, excluding pauses</string>
 </resources>

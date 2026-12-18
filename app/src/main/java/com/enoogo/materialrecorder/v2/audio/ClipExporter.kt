@@ -42,7 +42,7 @@ internal interface PcmSink {
     fun write(data: ByteBuffer, timeUs: Long)
 }
 
-internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink) {
+internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0) {
     require(range.first >= 0 && range.last > range.first)
     val extractor = MediaExtractor()
     try {
@@ -53,6 +53,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink) {
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
+        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, previewStepUs) else null
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
             extractor.seekTo(range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             pcm.configure(format)
@@ -65,6 +66,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink) {
                 buffer.position(0).limit(size)
                 pcm.write(buffer, extractor.sampleTime)
                 if (!extractor.advance()) break
+                sampler?.skipAhead(extractor, 0)
             }
         } else {
             val decoder = MediaCodec.createDecoderByType(mime)
@@ -83,7 +85,7 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink) {
                 if (seekUs > 0) extractor.seekTo(seekUs + delayUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                decoder.decode(extractor, range.last * 1000 + delayUs, delayUs, pcm)
+                decoder.decode(extractor, range.last * 1000 + delayUs, delayUs, pcm, sampler)
             } finally {
                 decoder.release()
             }
@@ -93,7 +95,30 @@ internal suspend fun readPcm(path: String, range: LongRange, pcm: PcmSink) {
     }
 }
 
-private suspend fun MediaCodec.decode(source: MediaExtractor, endUs: Long, delayUs: Long, pcm: PcmSink) {
+/** Keep adjacent packets for codec overlap, seeking only between preview bursts.
+ * Exact reads and clip exports always use an uninterrupted stream. */
+private class PacketSampler(private val startUs: Long, private val stepUs: Long) {
+    private var packets = 0
+    fun skipAhead(source: MediaExtractor, delayUs: Long) {
+        if (++packets < 3 || source.sampleTrackIndex < 0) return
+        packets = 0
+        val time = source.sampleTime
+        val base = startUs + delayUs
+        val next = ((time - base) / stepUs + 1).coerceAtLeast(0)
+        val target = base + next * stepUs + sampleOffset(next, stepUs / 2)
+        if (target - time > stepUs / 2) {
+            source.seekTo(target, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (source.sampleTime < time && source.sampleTrackIndex >= 0) {
+                source.seekTo(time, MediaExtractor.SEEK_TO_NEXT_SYNC)
+                check(source.sampleTrackIndex < 0 || source.sampleTime >= time) { "Unsupported preview seek" }
+            }
+        }
+    }
+}
+
+private suspend fun MediaCodec.decode(
+    source: MediaExtractor, endUs: Long, delayUs: Long, pcm: PcmSink, sampler: PacketSampler?
+) {
     val info = MediaCodec.BufferInfo()
     // MP4/3GP edit lists can put the decoder priming packet before time zero.
     // Shift it for MediaCodec and map decoded timestamps back to the file timeline.
@@ -113,7 +138,7 @@ private suspend fun MediaCodec.decode(source: MediaExtractor, endUs: Long, delay
                     finishedInput = true
                 } else {
                     queueInputBuffer(index, 0, size, time + shiftUs, 0)
-                    source.advance()
+                    if (source.advance()) sampler?.skipAhead(source, delayUs)
                 }
             }
         }

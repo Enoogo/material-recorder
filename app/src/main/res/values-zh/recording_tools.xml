@@ -17,4 +17,7 @@
     <string name="samples_info">%1$d Hz · 每声道 %2$d 个采样点</string>
     <string name="samples_loading">正在读取采样…</string>
     <string name="samples_missing">无法读取采样细节</string>
+    <string name="auto_stop">自动停止录音</string>
+    <string name="auto_stop_after">自动停止时长</string>
+    <string name="auto_stop_hint">累计各段录音时长，暂停不计时</string>
 </resources>

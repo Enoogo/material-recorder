@@ -26,6 +26,9 @@ class RecordingDefaultsTest {
         assertEquals(SampleRate.SR48000, prefs.settingSampleRate)
         assertEquals(ChannelCount.Mono, prefs.settingChannelCount)
         assertEquals(7200000, prefs.maxRecordingDurationMills)
+        assertFalse(prefs.autoStopEnabled)
+        prefs.autoStopEnabled = true
+        prefs.autoStopMinutes = 137
         assertFalse(prefs.askToRenameAfterRecordingStopped)
         assertTrue(prefs.autoDescription && prefs.saveDescriptionToFile)
         assertNull(prefs.descriptionFormat)
@@ -36,6 +39,10 @@ class RecordingDefaultsTest {
         prefs.autoDescription = false
         prefs.saveDescriptionToFile = false
         val reloaded = PrefsV2Impl(app)
+        assertTrue(reloaded.autoStopEnabled)
+        assertEquals(137, reloaded.autoStopMinutes)
+        reloaded.autoStopEnabled = false
+        assertEquals(137, PrefsV2Impl(app).autoStopMinutes)
         assertFalse(reloaded.autoDescription)
         assertFalse(reloaded.saveDescriptionToFile)
         assertEquals(NameFormat.Record, reloaded.descriptionFormat)

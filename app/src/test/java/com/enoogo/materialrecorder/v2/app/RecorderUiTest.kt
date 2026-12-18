@@ -78,7 +78,10 @@ class RecorderUiTest {
             }
             touch(MotionEvent.ACTION_DOWN, 300f)
             touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 300f, 500f)
-            touch(MotionEvent.ACTION_MOVE, 200f, 600f)
+            // Midpoint moves from 400 to 300. The initial midpoint stays fixed on the timeline.
+            touch(MotionEvent.ACTION_MOVE, 100f, 500f)
+            val expectedStart = Math.round(30000f * 400 / view.width)
+            check(window.start == expectedStart.toLong()) { window.toString() }
             check(window.span == 30000L) { window.toString() }
             touch(MotionEvent.ACTION_MOVE, 300f, 500f)
             touch(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 300f, 500f)
@@ -96,7 +99,7 @@ class RecorderUiTest {
                 pcm.putShort((21000 * sin(phase * 2) + 6900 * sin(phase * 5)).toInt().toShort())
             }
             pcm.flip()
-            WaveformSamples(SampleRegion(23000, 23001, true), 48000, 1).apply { append(pcm, 23000000) }
+            WaveformSamples(SampleRegion(23000, 23001, 1024), 48000, 1).apply { append(pcm, 23000000) }
         }
         Surface {
             PlaybackWaveform(Modifier.fillMaxSize(), HomeScreenState(waveformState = getTestWaveformData(23000)),
@@ -114,13 +117,22 @@ class RecorderUiTest {
     }
 
     @Test fun playback() = render("playback", false) {
+        val samples = androidx.compose.runtime.remember {
+            WaveformSamples(SampleRegion(0, TEST_WAVEFORM_DATA_DURATION_MILLS, 824), 48000, 1).apply {
+                for (i in 0 until bins) {
+                    val peak = TEST_WAVEFORM_DATA[i * TEST_WAVEFORM_DATA.size / bins]
+                    high[0][i] = peak.toShort()
+                    low[0][i] = (-peak * .85).toInt().toShort()
+                }
+            }
+        }
         HomeScreen({}, {}, {}, {}, HomeScreenState(
             waveformState = getTestWaveformData(23000), isShowWaveform = true,
             startTime = "00:00", endTime = "00:59", time = "00:23", progress = 23f / 59,
             recordName = name, recordDescription = name, recordFormat = "wav",
             recordInfo = "5.6 MB · WAV · 48 kHz", showPause = true, showStop = true,
             markers = com.enoogo.materialrecorder.v2.app.home.ClipMarkers(12500, 37500), looping = true
-        ), MutableSharedFlow(), {})
+        ), MutableSharedFlow(), {}, previewSamples = samples)
     }
 
     @Test fun recording() = render("recording", true) {
@@ -144,6 +156,28 @@ class RecorderUiTest {
         RecordsScreen({}, {}, {}, {}, RecordsScreenState(
             recordsMap = linkedMapOf("今天" to entries.take(2), "昨天" to entries.drop(2))
         ), null, {}, HomeScreenState(), {})
+    }
+
+    @Test fun durations() = render("durations", false, 440) { activity ->
+        val model = androidx.compose.runtime.remember {
+            SettingsViewModel(
+                PrefsV2Impl(activity), mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                Dispatchers.Unconfined, Dispatchers.Unconfined, activity
+            ).apply {
+                onAction(SettingsScreenAction.SetAutoStop(true))
+                onAction(SettingsScreenAction.SetAutoStopMinutes(150))
+            }
+        }
+        val state = model.state.value
+        check(state.autoStopEnabled && state.autoStopMinutes == 150)
+        check(state.maxRecordingDurationMinutes == 120)
+        Surface(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Column {
+                MaxDurationSettingRow(state.maxRecordingDurationMinutes, model::onAction)
+                AutoStopSettings(state, model::onAction)
+            }
+        }
     }
 
     @Test fun settings() = render("settings", true) { activity ->

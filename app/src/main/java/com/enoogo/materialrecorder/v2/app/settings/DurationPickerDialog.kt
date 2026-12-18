@@ -57,6 +57,7 @@ fun DurationPickerDialog(
     currentHours: Int,
     currentMinutes: Int,
     onDismiss: () -> Unit,
+    autoStop: Boolean = false,
     onConfirm: (hours: Int, minutes: Int) -> Unit
 ) {
     val timePickerState = rememberTimePickerState(
@@ -90,7 +91,7 @@ fun DurationPickerDialog(
             ) {
                 // Title
                 Text(
-                    text = stringResource(R.string.recording_duration),
+                    text = stringResource(if (autoStop) R.string.auto_stop_after else R.string.recording_duration),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -122,7 +123,7 @@ fun DurationPickerDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (showWarning) {
+                if (showWarning && !autoStop) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.warning_duration_limit_recommended),

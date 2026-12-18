@@ -35,13 +35,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.enoogo.materialrecorder.ARApplication
 import com.enoogo.materialrecorder.AppConstantsV2
 import com.enoogo.materialrecorder.AppConstantsV2.RECORDING_GRID_STEP
 import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.v2.app.RecordingShare
-import com.enoogo.materialrecorder.app.DecodeService
-import com.enoogo.materialrecorder.app.DecodeServiceListener
 import com.enoogo.materialrecorder.app.DownloadService
 import com.enoogo.materialrecorder.audio.AudioDecoder
 import com.enoogo.materialrecorder.audio.player.AudioPlaybackService
@@ -54,7 +51,6 @@ import com.enoogo.materialrecorder.util.AudioManagerHelper
 import com.enoogo.materialrecorder.util.BluetoothDeviceInfo
 import com.enoogo.materialrecorder.util.BluetoothMicState
 import com.enoogo.materialrecorder.util.TimeUtils
-import com.enoogo.materialrecorder.v2.app.adjustWaveformHeights
 import com.enoogo.materialrecorder.v2.app.calculateGridStep
 import com.enoogo.materialrecorder.v2.app.calculateScale
 import com.enoogo.materialrecorder.v2.app.components.WaveformState
@@ -127,37 +123,6 @@ class HomeViewModel @Inject constructor(
 
     private val _event = MutableSharedFlow<HomeScreenEvent?>()
     val event: SharedFlow<HomeScreenEvent?> = _event
-
-    private val connection: ServiceConnection = object : ServiceConnection {
-        override fun onServiceConnected(className: ComponentName, service: IBinder) {
-            val binder = service as DecodeService.LocalBinder
-            val decodeService = binder.getService()
-            decodeService.setDecodeListener(object : DecodeServiceListener {
-                override fun onStartProcessing() {
-                    _state.value = _state.value.copy(isShowRecordProcessing = true)
-                }
-
-                override fun onFinishProcessing(recordId: Long, decodedData: IntArray) {
-                    _state.value = _state.value.copy(isShowRecordProcessing = false)
-                    viewModelScope.launch(ioDispatcher) {
-                        if (recordId < 0) return@launch
-                        // Only update UI if the decoded record is still the active record
-                        if (prefs.activeRecordId == recordId) {
-                            updateState(resetPlayProgress = false)
-                        }
-                    }
-                }
-            })
-        }
-
-        override fun onServiceDisconnected(arg0: ComponentName) {
-            _state.value = _state.value.copy(isShowRecordProcessing = false)
-        }
-
-        override fun onBindingDied(name: ComponentName) {
-            _state.value = _state.value.copy(isShowRecordProcessing = false)
-        }
-    }
 
     private var playbackService: AudioPlaybackService? = null
     private var isPlaybackServiceBound = false
@@ -614,10 +579,6 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
-
-        val context: Context = getApplication<Application>().applicationContext
-        val intent = Intent(context, DecodeService::class.java)
-        context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
     }
 
     private fun onStop() {
@@ -664,8 +625,8 @@ class HomeViewModel @Inject constructor(
                         ),
                         durationMills = activeRecord.durationMills,
                         progressMills = if (resetPlayProgress || changed && !audioPlayer.isPlaying()) 0L else _state.value.waveformState.progressMills,
-                        waveformData = adjustWaveformHeights(activeRecord.amps),
-                        durationSample = activeRecord.amps.size,
+                        waveformData = intArrayOf(),
+                        durationSample = 0,
                         gridStepMills = calculateGridStep(activeRecord.durationMills),
                         isRecording = _state.value.bottomBarState != BottomBarState.READY_TO_START_RECORDING,
                         waveformDataOffset = 0,
@@ -802,8 +763,6 @@ class HomeViewModel @Inject constructor(
                         val info = AudioDecoder.readRecordInfo(newFile)
                         val importedDescription = newFile.readDescription()
 
-                        //Do 2 step import: 1) Import record with empty waveform.
-                        //2) Process and update waveform in background.
                         val record = Record(
                             id = 0,
                             name = newFile.nameWithoutExtension,
@@ -820,7 +779,7 @@ class HomeViewModel @Inject constructor(
                             isBookmarked = false,
                             isWaveformProcessed = false,
                             isMovedToRecycle = false,
-                            amps = IntArray(ARApplication.longWaveformSampleCount),
+                            amps = intArrayOf(),
                             description = importedDescription,
                             address = newFile.readRecordingAddress(),
                         )
@@ -831,7 +790,6 @@ class HomeViewModel @Inject constructor(
                         }
                         prefs.activeRecordId = id
                         updateState()
-                        decodeRecord(id, record.path, record.durationMills)
                     } else {
                         // Copy produced no data; surface an error instead of leaving the
                         // progress indicator spinning forever.
@@ -912,15 +870,6 @@ class HomeViewModel @Inject constructor(
         if (available in 1 until sourceSizeBytes) {
             throw NotEnoughSpaceException()
         }
-    }
-
-    private fun decodeRecord(recordId: Long, path: String, durationMills: Long) {
-        DecodeService.startNotificationV2(
-            getApplication<Application>().applicationContext,
-            recordId,
-            path,
-            durationMills
-        )
     }
 
     fun shareActiveRecord() {
@@ -1487,11 +1436,6 @@ class HomeViewModel @Inject constructor(
                 analyticsTracker.trackBrokenRecordRestoreSuccess(format = brokenRecord.format)
                 prefs.activeRecordId = brokenRecord.id
                 updateState()
-                // Trigger waveform decoding for the restored record
-                val restoredRecord = recordsDataSource.getRecord(brokenRecord.id)
-                restoredRecord?.let {
-                    decodeRecord(it.id, it.path, it.durationMills)
-                }
                 showInfoMessage(
                     context.getString(R.string.msg_broken_record_restored, brokenRecord.name)
                 )
@@ -1580,8 +1524,6 @@ data class HomeScreenState(
     val isShowWaveform: Boolean = false,
     // Indicates loading progress
     val isShowLoadingProgress: Boolean = false,
-    // Indicates waveform decoding in progress
-    val isShowRecordProcessing: Boolean = false,
     // Indicates audio file import in progress
     val isShowImportProgress: Boolean = false,
     val isStopRecordingButtonAvailable: Boolean = false,

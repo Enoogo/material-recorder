@@ -4,42 +4,47 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.res.stringResource
-import com.enoogo.materialrecorder.R
-import com.enoogo.materialrecorder.v2.audio.SampleRegion
-import com.enoogo.materialrecorder.v2.audio.WaveformSamples
-import com.enoogo.materialrecorder.v2.audio.loadSamples
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import timber.log.Timber
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.enoogo.materialrecorder.AppConstantsV2
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.util.TimeUtils
+import com.enoogo.materialrecorder.v2.audio.SampleRegion
+import com.enoogo.materialrecorder.v2.audio.WaveformSamples
+import com.enoogo.materialrecorder.v2.audio.WaveformSession
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 internal fun PlaybackWindow.label(time: Long): String {
     return if (span >= 10_000 && time % 1000 == 0L) TimeUtils.formatTimeIntervalHourMinSec2(time)
@@ -58,21 +63,51 @@ internal fun PlaybackWaveform(
     changeWindow: (PlaybackWindow) -> Unit,
     onAction: (HomeScreenAction) -> Unit,
     previewSamples: WaveformSamples? = null,
+    onTouch: (Boolean) -> Unit = {},
 ) {
-    val requested = SampleRegion.forWindow(window.start, window.span, window.duration)
-        ?.takeIf { state.recordPath.isNotBlank() && (window.span < window.duration || window.span <= 500) }
-    var loaded by remember(state.recordPath, requested) { mutableStateOf<WaveformSamples?>(null) }
-    var failed by remember(state.recordPath, requested) { mutableStateOf(false) }
-    LaunchedEffect(state.recordPath, requested) {
-        if (requested == null) return@LaunchedEffect
-        try {
-            if (!requested.exact) delay(70) // Skip intermediate regions during a pinch.
-            loaded = withContext(Dispatchers.IO) { loadSamples(state.recordPath, requested) }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (e: Exception) {
-            Timber.w(e, "Could not load waveform samples")
-            failed = true
+    var width by remember { mutableStateOf(0) }
+    var touching by remember(state.recordPath) { mutableStateOf(false) }
+    val session = remember(state.recordPath, state.recordId) { WaveformSession(state.recordPath) }
+    val requested = SampleRegion.forWindow(window.start, window.span, window.duration, width)
+        ?.takeIf { state.recordPath.isNotBlank() && previewSamples == null }
+    var loaded by remember(session) { mutableStateOf<WaveformSamples?>(null) }
+    var failed by remember(session) { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latest by rememberUpdatedState(requested)
+
+    // Keep drawing the previous bins in the new coordinates while IO catches up. During a
+    // gesture let one preview finish and drop intermediate requests instead of restarting a
+    // codec on every frame. Idle refinement is cancellable immediately on touch or navigation.
+    LaunchedEffect(session, lifecycle, touching, if (touching) null else requested) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { latest }.conflate().collect { region ->
+                if (region == null) return@collect
+                failed = false
+                try {
+                    loaded = withContext(Dispatchers.IO) { session.load(region, precise = false) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    Timber.w(e, "Waveform preview unavailable")
+                }
+                if (!touching) {
+                    delay(140)
+                    try {
+                        loaded = withContext(Dispatchers.IO) {
+                            val context = currentCoroutineContext()
+                            session.load(region, precise = true) {
+                                context.ensureActive()
+                                loaded = it
+                            }
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (e: Exception) {
+                        Timber.w(e, "Could not load waveform samples")
+                        failed = true
+                    }
+                }
+            }
         }
     }
     val samples = previewSamples ?: loaded
@@ -88,60 +123,76 @@ internal fun PlaybackWaveform(
     val current by rememberUpdatedState(window)
     val position by rememberUpdatedState(state.waveformState.progressMills)
     val colors = MaterialTheme.colorScheme
-    val amplitudes = state.waveformState.waveformData
-    Canvas(modifier.clipToBounds().pointerInput(window.duration) {
+    val touchCallback by rememberUpdatedState(onTouch)
+    val lines = remember(width, previewSamples) {
+        FloatArray(maxOf(width, previewSamples?.region?.columns ?: 0) * 4)
+    }
+    val stroke = remember { Paint().apply { strokeWidth = 1.1f } }
+    Canvas(modifier.clipToBounds().onSizeChanged { width = it.width }.pointerInput(session, window.duration) {
         awaitEachGesture {
             val down = awaitFirstDown()
             var view = current
-            val anchor = position
-            val initial = view
+            val anchor = position.coerceIn(view.start, view.end)
+            var initial = view
             var target = anchor
             var pinch = false
-            var pinchScale = 1f
+            var baseline = 0f
+            var focus = 0f
             var dragging = false
-            do {
-                val event = awaitPointerEvent()
-                val pressed = event.changes.filter { it.pressed }
-                if (pressed.size >= 2) {
-                    pinch = true
-                    val focus = event.calculateCentroid().x / size.width
-                    if (focus.isFinite()) {
-                        // Round once from the original span, otherwise a slow pinch stalls below 20 ms.
-                        pinchScale = (pinchScale * event.calculateZoom()).coerceIn(
-                            initial.span.toFloat() / initial.duration.coerceAtLeast(1),
-                            initial.span.coerceAtLeast(1).toFloat()
-                        )
-                        view = initial.zoom(pinchScale, focus, position)
-                        changeWindow(view)
-                    }
-                    pressed.forEach { it.consume() }
-                } else if (!pinch) {
-                    val point = event.changes.first()
-                    val dx = point.position.x - down.position.x
-                    if (!dragging && abs(dx) > viewConfiguration.touchSlop) {
-                        dragging = true
-                        onAction(HomeScreenAction.OnSeekStart)
-                    }
-                    if (dragging) {
-                        // Drag the enlarged strip under the playhead to reach adjacent sections.
-                        if (initial.span < initial.duration) {
-                            val delta = (dx / size.width * initial.span).toLong()
-                            target = (anchor - delta).coerceIn(0, initial.duration)
-                            view = initial.copy(start = (initial.start - delta)
-                                .coerceIn(0, initial.duration - initial.span))
-                            changeWindow(view)
+            touching = true
+            touchCallback(true)
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        val a = pressed[0].position
+                        val b = pressed[1].position
+                        val distance = (b - a).getDistance()
+                        if (baseline == 0f) {
+                            // Lock both time and screen fraction on second-finger down.
+                            pinch = true
+                            initial = view
+                            focus = ((a.x + b.x) / (2f * size.width)).coerceIn(0f, 1f)
+                            baseline = distance.coerceAtLeast(1f)
                         } else {
-                            target = view.time(point.position.x / size.width)
+                            view = initial.zoom(distance / baseline, focus)
+                            changeWindow(view)
                         }
-                        onAction(HomeScreenAction.OnSeekProgress(target))
-                        point.consume()
-                    } else if (pressed.isEmpty() && !point.isConsumed) {
-                        target = view.time(point.position.x / size.width)
-                        onAction(HomeScreenAction.OnSeekEnd(target))
+                        pressed.forEach { it.consume() }
+                    } else if (pinch) {
+                        baseline = 0f
+                    } else {
+                        val point = event.changes.first()
+                        val dx = point.position.x - down.position.x
+                        if (!dragging && abs(dx) > viewConfiguration.touchSlop) {
+                            dragging = true
+                            onAction(HomeScreenAction.OnSeekStart)
+                        }
+                        if (dragging) {
+                            // Drag the enlarged strip under the playhead to reach adjacent sections.
+                            if (initial.span < initial.duration) {
+                                val delta = (dx / size.width * initial.span).toLong()
+                                target = (anchor - delta).coerceIn(0, initial.duration)
+                                view = initial.copy(start = (initial.start - delta)
+                                    .coerceIn(0, initial.duration - initial.span))
+                                changeWindow(view)
+                            } else {
+                                target = view.time(point.position.x / size.width)
+                            }
+                            onAction(HomeScreenAction.OnSeekProgress(target))
+                            point.consume()
+                        } else if (pressed.isEmpty() && !point.isConsumed) {
+                            target = view.time(point.position.x / size.width)
+                            onAction(HomeScreenAction.OnSeekEnd(target))
+                        }
                     }
-                }
-            } while (pressed.isNotEmpty())
-            if (dragging) onAction(HomeScreenAction.OnSeekEnd(target))
+                } while (pressed.isNotEmpty())
+                if (dragging) onAction(HomeScreenAction.OnSeekEnd(target))
+            } finally {
+                touching = false
+                touchCallback(false)
+            }
         }
     }) {
         val w = size.width
@@ -169,24 +220,9 @@ internal fun PlaybackWaveform(
             drawRect(colors.tertiary.copy(alpha = if (state.looping) .22f else .10f),
                 Offset(left, pad), Size(right - left, h - 2 * pad))
         }
-        val head = window.fraction(position).coerceIn(0f, 1f) * w
+        val head = window.fraction(position) * w
         if (samples != null) {
-            drawSamples(samples, window, pad, head, colors.primary, colors.secondary)
-        } else if (requested == null || failed) {
-            val step = 1.5.dp.toPx()
-            val count = ceil(w / step).toInt().coerceAtLeast(1)
-            val samplesPerMs = amplitudes.size.toDouble() / window.duration.coerceAtLeast(1)
-            fun index(i: Int) = ((window.start + window.span * (i.toDouble() / count)) * samplesPerMs).toInt()
-            for (i in 0 until count) {
-                val from = index(i)
-                val endExclusive = maxOf(from + 1, index(i + 1)).coerceAtMost(amplitudes.size)
-                var peak = 0
-                for (j in from until endExclusive) peak = maxOf(peak, amplitudes[j])
-                val amp = 1f + peak / AppConstantsV2.WAVEFORM_AMPLITUDE_MAX_VALUE * (mid - pad)
-                val x = i * step
-                drawLine(if (x <= head) colors.primary else colors.secondary.copy(alpha = .65f),
-                    Offset(x, mid - amp), Offset(x, mid + amp), step * .76f)
-            }
+            drawSamples(samples, window, pad, head, colors.primary, colors.secondary, lines, stroke)
         }
         if (caption != null) {
             textPaint.textSize = 12.sp.toPx()
@@ -202,7 +238,9 @@ internal fun PlaybackWaveform(
                     x.coerceIn(8.dp.toPx(), w - 8.dp.toPx()), pad - 4.dp.toPx(), textPaint)
             }
         }
-        drawLine(Color(0xFFEF4444), Offset(head, pad), Offset(head, h - pad), 2.dp.toPx())
+        if (head in 0f..w) {
+            drawLine(Color(0xFFEF4444), Offset(head, pad), Offset(head, h - pad), 2.dp.toPx())
+        }
     }
 }
 
@@ -214,7 +252,10 @@ private fun DrawScope.drawSamples(
     head: Float,
     played: Color,
     pending: Color,
+    lines: FloatArray,
+    stroke: Paint,
 ) {
+    if (window.span <= 0 || window.end <= data.region.startMs || window.start >= data.region.endMs) return
     val start = (window.start * data.rate / 1000.0 - data.firstFrame) / data.stride
     val span = window.span * data.rate / 1000.0 / data.stride
     val dx = (size.width / span).toFloat()
@@ -228,7 +269,7 @@ private fun DrawScope.drawSamples(
         if (data.stride == 1 && dx >= 1f) {
             var previous: Offset? = null
             val radius = minOf(2.25.dp.toPx(), dx * .23f)
-            for (i in start.toInt()..minOf(ceil(start + span).toInt(), data.bins - 1)) {
+            for (i in maxOf(0, start.toInt())..minOf(ceil(start + span).toInt(), data.bins - 1)) {
                 if (low[i] > high[i]) {
                     previous = null
                     continue
@@ -241,8 +282,11 @@ private fun DrawScope.drawSamples(
             }
         } else {
             // A pixel may cover many frames. Keep extrema of both signs, including narrow transients.
-            for (pixel in 0 until ceil(size.width).toInt()) {
-                val first = (start + pixel / dx).toInt()
+            var length = 0
+            var playedLength = 0
+            for (pixel in 0 until minOf(ceil(size.width).toInt(), lines.size / 4)) {
+                val first = kotlin.math.floor(start + pixel / dx).toInt()
+                if (first !in 0 until data.bins) continue
                 val end = minOf(data.bins, maxOf(first + 1, (start + (pixel + 1) / dx).toInt()))
                 var min = Short.MAX_VALUE
                 var max = Short.MIN_VALUE
@@ -252,10 +296,18 @@ private fun DrawScope.drawSamples(
                 }
                 if (min <= max) {
                     val x = pixel + .5f
-                    drawLine(if (x <= head) played else pending,
-                        Offset(x, center - max * scale - .5f), Offset(x, center - min * scale + .5f), 1.1f)
+                    lines[length++] = x
+                    lines[length++] = center - max * scale - .5f
+                    lines[length++] = x
+                    lines[length++] = center - min * scale + .5f
+                    if (x <= head) playedLength = length
                 }
             }
+            val canvas = drawContext.canvas.nativeCanvas
+            stroke.color = played.toArgb()
+            canvas.drawLines(lines, 0, playedLength, stroke)
+            stroke.color = pending.toArgb()
+            canvas.drawLines(lines, playedLength, length - playedLength, stroke)
         }
     }
 }

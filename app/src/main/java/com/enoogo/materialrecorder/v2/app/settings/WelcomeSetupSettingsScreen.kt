@@ -175,6 +175,7 @@ internal fun WelcomeSetupSettingsScreen(
                         currentValue = uiState.maxRecordingDurationMinutes,
                         onAction = onAction,
                     )
+                    AutoStopSettings(uiState, onAction)
                     Spacer(modifier = Modifier.size(8.dp))
                 }
                 Column {
