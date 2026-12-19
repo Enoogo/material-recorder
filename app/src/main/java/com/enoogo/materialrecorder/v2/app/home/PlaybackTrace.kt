@@ -102,6 +102,17 @@ internal class PlaybackTrace {
                         min = minOf(min, low[i])
                         max = maxOf(max, high[i])
                     }
+                    // Zoom can stretch one preview bin across many columns. Interpolate
+                    // between bin centres instead of stamping a solid rectangle per bin.
+                    if (dx > 1 && min <= max) {
+                        val offset = start + (pixel + .5) / dx - first - .5
+                        val next = first + if (offset < 0) -1 else 1
+                        if (next in low.indices && low[next] <= high[next]) {
+                            val weight = kotlin.math.abs(offset).coerceAtMost(1.0)
+                            min = (min + (low[next] - min) * weight).toInt().toShort()
+                            max = (max + (high[next] - max) * weight).toInt().toShort()
+                        }
+                    }
                     if (min <= max) {
                         // Bridge only the gap between adjacent envelopes. Never invent a
                         // zero crossing, and never connect across unavailable audio.
@@ -129,12 +140,19 @@ internal class PlaybackTrace {
             val center = pad + height * (channel + .5f)
             drawLine(pending.copy(alpha = .28f), Offset(0f, center), Offset(size.width, center), 1.dp.toPx())
         }
+        // With only a handful of overview bins in view even interpolation can
+        // paint a solid block. Fade out that layer, leaving the finer cache and
+        // centre line intact until the surrounding PCM arrives.
+        val visibleBins = window.span * data.rate / (1000.0 * data.framesPerBin)
+        val opacity = if (polyline) 1f else
+            ((visibleBins - 4) / maxOf(1.0, size.width / 20.0 - 4)).toFloat().coerceIn(0f, 1f)
+        if (opacity == 0f) return@with
         val canvas = drawContext.canvas.nativeCanvas
         fun drawRange(left: Float, right: Float, color: Color) {
             if (left >= right) return
             canvas.save()
             canvas.clipRect(left, pad, right, size.height - pad)
-            paint.color = color.toArgb()
+            paint.color = color.copy(alpha = color.alpha * opacity).toArgb()
             paint.style = Paint.Style.STROKE
             paint.isAntiAlias = polyline
             if (polyline) {

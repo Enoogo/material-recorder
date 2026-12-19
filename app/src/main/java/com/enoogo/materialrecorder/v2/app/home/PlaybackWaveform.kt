@@ -41,6 +41,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -98,14 +100,30 @@ internal fun PlaybackWaveform(
                         Timber.w(e, "Overview unavailable")
                     }
                 }
+                // A debounce alone starves a continuous pinch. Read a bounded, wider
+                // WAV view ahead of the next gesture, skipping superseded requests.
+                val prefetch = !compact && withContext(Dispatchers.IO) { reader.canPrefetch() }
+                if (prefetch) launch {
+                    snapshotFlow { current.surround(width) }.conflate().collect { area ->
+                        if (area == null || area == views.surround?.region) return@collect
+                        try {
+                            val data = withContext(Dispatchers.IO) { reader.load(area, precise = false) }
+                            if (data.region == current.surround(width)) views.surround = data
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (e: Exception) {
+                            Timber.w(e, "Adjacent WAV samples unavailable")
+                        }
+                    }
+                }
                 snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
                     if (region == null) return@collectLatest
                     failed = false
-                    // A pinch or fling only transforms cached data. If fingers pause, allow
-                    // a small preview, but don't start an exact scan while touching.
+                    // The WAV prefetcher follows continuous pinches. For compressed audio
+                    // only read a small preview once the fingers pause.
                     if (moving) {
                         delay(90)
-                        if (mode == WaveformMode.SINGLE || compact) return@collectLatest
+                        if (mode == WaveformMode.SINGLE || compact || prefetch) return@collectLatest
                     }
                     try {
                         suspend fun publish(read: suspend () -> WaveformSamples) {
@@ -113,11 +131,14 @@ internal fun PlaybackWaveform(
                             // A gesture may have advanced before snapshotFlow dispatched.
                             if (region == latest && moving == touching) views.publish(result)
                         }
-                        if (!views.contains(region) && (moving || mode == WaveformMode.SINGLE ||
+                        if (!prefetch && !views.contains(region) && (moving || mode == WaveformMode.SINGLE ||
                                 region != full && region.endMs - region.startMs > 10_000)) {
                             publish { reader.initial(region) }
                         }
                         if (!moving && region == latest && !views.contains(region)) {
+                            reader.intermediate(region)?.let { level ->
+                                if (!views.contains(level)) publish { reader.load(level, precise = false) }
+                            }
                             publish { reader.load(region, precise = false) }
                         }
                         if (!moving && mode.refine(current.span, compact)) {
@@ -137,6 +158,8 @@ internal fun PlaybackWaveform(
         }
     }
     val samples = previewSamples ?: views.covering(window)
+    val detail = if (previewSamples == null && samples != null && !compact)
+        views.detail(window, samples, width) else null
     val rate = samples?.rate ?: state.recordSampleRate
     val resources = LocalResources.current
     val missing = resources.getString(R.string.samples_missing)
@@ -152,6 +175,7 @@ internal fun PlaybackWaveform(
     val colors = MaterialTheme.colorScheme
     val touchCallback by rememberUpdatedState(onTouch)
     val trace = remember(sessionKey) { PlaybackTrace() }
+    val detailTrace = remember(sessionKey) { PlaybackTrace() }
     val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
     Canvas(modifier.clipToBounds().onSizeChanged { width = it.width }.pointerInput(sessionKey, window.duration) {
         awaitEachGesture {
@@ -261,7 +285,21 @@ internal fun PlaybackWaveform(
                 Offset(left, pad), Size(right - left, h - 2 * pad))
         }
         if (samples != null) {
-            trace.draw(this, samples, window, pad, head, colors.primary, colors.secondary)
+            if (detail == null) {
+                trace.draw(this, samples, window, pad, head, colors.primary, colors.secondary)
+            } else {
+                val left = window.fraction(detail.region.startMs).coerceAtLeast(0f) * w
+                val right = window.fraction(detail.region.endMs).coerceAtMost(1f) * w
+                val canvas = drawContext.canvas.nativeCanvas
+                canvas.save()
+                canvas.clipOutRect(left, 0f, right, h)
+                trace.draw(this, samples, window, pad, head, colors.primary, colors.secondary)
+                canvas.restore()
+                canvas.save()
+                canvas.clipRect(left, 0f, right, h)
+                detailTrace.draw(this, detail, window, pad, head, colors.primary, colors.secondary)
+                canvas.restore()
+            }
         } else if (failed && rate > 0) {
             drawContext.canvas.nativeCanvas.drawText(missing, w / 2, h / 2, textPaint)
         }

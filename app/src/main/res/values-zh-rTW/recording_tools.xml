@@ -22,7 +22,7 @@
     <string name="auto_stop_hint">累計各段錄音時長，暫停不計時</string>
     <string name="waveform_mode">播放波形繪製方式</string>
     <string name="waveform_mode_info">瞭解%1$s</string>
-    <string name="waveform_classic">經典峰值（1.2.0）</string>
+    <string name="waveform_classic">經典峰值</string>
     <string name="waveform_classic_info">將可見時間分成小區間。WAV 在每個區間擷取兩小段連續取樣，壓縮錄音則間隔讀取少量音訊封包，顯示取樣的最低值和最高值。為了讓縮放更流暢，超過一分鐘的範圍只顯示取樣峰值。放大到一分鐘以內再補齊精確峰值。</string>
     <string name="waveform_detailed">精細峰值（1.2.1）</string>
     <string name="waveform_detailed_info">先顯示完整輪廓，再增加取樣密度。放開手指後，首頁播放器會在背景掃描可見範圍內的全部取樣，算出每個區間的精確峰值，再整體更新波形。長錄音會花費更多時間和電量。</string>

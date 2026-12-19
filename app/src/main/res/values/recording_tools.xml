@@ -22,7 +22,7 @@
     <string name="auto_stop_hint">Total recording time across files, excluding pauses</string>
     <string name="waveform_mode">Playback waveform</string>
     <string name="waveform_mode_info">About %1$s</string>
-    <string name="waveform_classic">Classic peaks (1.2.0)</string>
+    <string name="waveform_classic">Classic peaks</string>
     <string name="waveform_classic_info">Reads two short bursts from each WAV interval, or a limited number of packets from compressed audio. The line shows the lowest and highest sampled values. To keep zooming responsive, views longer than one minute use sampled peaks. Zoom in for exact peaks.</string>
     <string name="waveform_detailed">Detailed peaks (1.2.1)</string>
     <string name="waveform_detailed_info">Shows a quick overview, then samples more of the recording. After you lift your fingers, the main player scans the visible audio in the background and replaces the entire waveform with exact peaks. Long recordings can take more time and power.</string>

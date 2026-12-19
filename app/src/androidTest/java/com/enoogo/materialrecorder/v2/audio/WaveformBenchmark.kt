@@ -58,10 +58,12 @@ class WaveformBenchmark {
                     }
                     val initial = session.initial(full)
                     val first = now() - start
+                    val middle = session.intermediate(full)?.let { session.load(it, false) }
+                    val mid = now() - start
                     val fine = session.load(full, false)
                     val ready = now() - start
                     fun filled(data: WaveformSamples) = data.low[0].indices.count { data.low[0][it] <= data.high[0][it] }
-                    result(phase, "firstUs=$first fineUs=$ready filled=${filled(initial)}/${initial.bins},${filled(fine)}/${fine.bins}")
+                    result(phase, "firstUs=$first midUs=$mid midBins=${middle?.bins ?: 0} fineUs=$ready filled=${filled(initial)}/${initial.bins},${filled(fine)}/${fine.bins}")
                     if (phase == "single") continue
                     val center = sec * 500
                     val zoom = now()

@@ -8,6 +8,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WaveformViewsTest {
+    @Test fun zoomOutKeepsDetailAndReadsOnlyTheEdgesFromAWiderView() {
+        val duration = 3_600_000L
+        for (span in listOf(1L, 40L, 1000L, 34_000L, 300_000L)) {
+            for (start in listOf(0L, 1_234_567L, duration - span)) {
+                val cache = WaveformViews(duration)
+                val view = PlaybackWindow(duration, start, span)
+                val full = WaveformSamples(SampleRegion(0, duration, 1080), 48000, 1)
+                val detail = WaveformSamples(SampleRegion(start, view.end, 1080), 48000, 1)
+                cache.publish(full)
+                cache.publish(detail)
+                val wider = view.zoom(.8f, .5f)
+                if (wider == view) continue
+                assertSame(detail, cache.detail(wider, full, 1080))
+                val area = requireNotNull(view.surround(1080))
+                assertTrue(area.columns <= 384)
+                val nearby = WaveformSamples(area, 48000, 1)
+                cache.surround = nearby
+                val best = if (nearby.stride < full.stride) nearby else full
+                assertSame(best, cache.covering(wider))
+                assertSame(full, cache.covering(PlaybackWindow(duration)))
+                assertSame(detail, cache.covering(view))
+            }
+        }
+    }
+
     @Test fun outwardZoomUsesOnlyCompleteViewsEvenAfterCacheEviction() {
         val duration = 3_600_000L
         val cache = WaveformViews(duration)

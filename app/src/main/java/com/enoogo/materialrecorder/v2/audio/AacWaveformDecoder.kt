@@ -74,6 +74,8 @@ internal class AacWaveformDecoder private constructor(
     private val capacity = (Runtime.getRuntime().maxMemory() / 32)
         .coerceIn(512L * 1024, 4L * 1024 * 1024).toInt() / blockBytes
     private val pages = LinkedHashMap<Int, ShortArray>(128, .75f, true)
+    private val preview = AacPreview(origin, index.count)
+    private var previewBudget: Int? = null
     private val compressed = ByteArray(32 * 1024)
     private val scratch = ShortArray(FRAMES * channels)
     private var bufferStart = -1L
@@ -157,6 +159,7 @@ internal class AacWaveformDecoder private constructor(
         val left = packet(out.frame(resume))
         val right = minOf(index.count, packet(out.endFrame - 1) + 1)
         val sparsePeaks = points == null && stepUs > 0
+        val aligned = sparsePeaks && region.endMs - region.startMs > LONG_PREVIEW_MS
         val local = !sparsePeaks && !overview && right - left <= capacity - 2
         val runs = ArrayList<Run>()
         val context = currentCoroutineContext()
@@ -176,7 +179,26 @@ internal class AacWaveformDecoder private constructor(
             return true
         }
         val scatteredPoints = points != null && (overview || right - left > out.bins * (bridge + 1))
-        if (sparsePeaks) {
+        if (aligned) {
+            // Preserve the small first-paint budget. Later passes add targets on
+            // the same timeline, with bounded work even for multi-hour recordings.
+            val limit = when {
+                region.columns <= SampleRegion.OVERVIEW_COLUMNS -> 32
+                region.columns <= 256 -> 224
+                else -> previewBudget ?: 1024
+            }
+            preview.select(out, limit) { id ->
+                if (preview.reuse(id, out)) {
+                    if (stats != null) stats.reusedFrames += FRAMES
+                } else if (!cached(id)) {
+                    // The first AAC window overlaps its predecessor. Discard the
+                    // predecessor instead of mixing a previous seek into this peak.
+                    val prior = runs.lastOrNull()
+                    if (prior != null && prior.end == id) prior.end++
+                    else runs.add(Run(maxOf(0, id - 1), id + 1, id))
+                }
+            }
+        } else if (sparsePeaks) {
             // Keep the same burst budget and deterministic phase variation as the ordinary reader.
             var i = 0L
             var target = region.startMs * 1000
@@ -225,7 +247,13 @@ internal class AacWaveformDecoder private constructor(
             // A single-point session never supplies peaks. Retain the packets following
             // preroll for adjacent point requests, never for an exact envelope.
             pump(runs, out, points, (local && dense) || scatteredPoints,
-                if (dense && points == null) progress else null)
+                if (dense && points == null) progress else null, aligned)
+            // Measure a representative pass, then keep the density stable for
+            // this file. A probe costs a read, a warm-up and a retained packet.
+            if (aligned && previewBudget == null && runs.size >= 96) {
+                val probeNs = (readNs + 2 * packetNs).coerceAtLeast(1)
+                previewBudget = (1_650_000_000L / probeNs).coerceIn(672, 1536).toInt()
+            }
         }
         check(out.hasData())
         return out
@@ -235,19 +263,18 @@ internal class AacWaveformDecoder private constructor(
     private suspend fun pump(
         runs: List<Run>, out: WaveformSamples, points: PointSchedule?, save: Boolean,
         progress: ((WaveformSamples, Long) -> Unit)?,
+        aligned: Boolean,
     ) {
         val context = currentCoroutineContext()
         context.ensureActive()
         val codec = codec(restart = runs.first().first == 0 && (save || points != null || progress != null))
         val info = MediaCodec.BufferInfo()
-        // A full scan can contain hundreds of thousands of packets. In synchronous
-        // byte-buffer mode the codec can expose a reusable buffer array. Keep that
-        // optimization local to sequential scans, refresh it on a buffer change,
-        // and fall back to readPcm on codecs that do not expose the arrays.
+        // Reuse buffer arrays for long previews and full scans. Refresh them on
+        // buffer changes and fall back to readPcm on unsupported codecs.
         val stream = progress != null && !save && runs.size == 1
         val batchSize = if (stream) 1 else 8
-        val inputs = if (stream) codec.inputBuffers else null
-        var outputs = if (stream) codec.outputBuffers else null
+        val inputs = if (stream || aligned) codec.inputBuffers else null
+        var outputs = if (stream || aligned) codec.outputBuffers else null
         var run = 0
         var id = runs.first().first
         var consume = 0
@@ -294,7 +321,7 @@ internal class AacWaveformDecoder private constructor(
                 val start = if (stats == null) 0L else System.nanoTime()
                 val slot = codec.dequeueOutputBuffer(info, if (moved) 0L else 2_000L)
                 if (stats != null) stats.outputNs += System.nanoTime() - start
-                if (slot == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED && stream) {
+                if (slot == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED && outputs != null) {
                     outputs = codec.outputBuffers
                     continue
                 }
@@ -319,7 +346,8 @@ internal class AacWaveformDecoder private constructor(
                             data.limit(info.offset + info.size).position(info.offset)
                             val page = if (save) acquire(packetId) else scratch
                             data.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(page)
-                            out.addPacket(page, frame(packetId), points)
+                            if (aligned) preview.add(packetId, page, out)
+                            else out.addPacket(page, frame(packetId), points)
                             if (save) {
                                 pages[packetId] = page
                                 if (stats != null) stats.peakBytes = maxOf(stats.peakBytes, pages.size * blockBytes)

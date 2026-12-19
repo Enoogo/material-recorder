@@ -29,6 +29,18 @@ internal class WaveformSession(
     }
     private val lock = Mutex()
     private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
+    fun canPrefetch() = mode != WaveformMode.SINGLE && try {
+        wav != null
+    } catch (_: SecurityException) {
+        false
+    } catch (_: java.io.IOException) {
+        false
+    }
+
+    /** Only the indexed reader can reuse these probes when filling in the next level. */
+    fun intermediate(region: SampleRegion): SampleRegion? =
+        if (aac != null && mode != WaveformMode.SINGLE && region.columns > 512 &&
+            region.endMs - region.startMs > LONG_PREVIEW_MS) region.copy(columns = 128) else null
     private data class Entry(
         val data: WaveformSamples, val exact: Boolean,
         val completed: Int, val partial: WaveformSamples?,

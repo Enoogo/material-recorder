@@ -52,6 +52,46 @@ import org.robolectric.annotation.GraphicsMode
 class RecorderUiTest {
     private val name = "2026-12-15_16-41-52"
 
+    @Test fun dragAnywhereIsRelativeAndTapsStillSeek() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val commits = mutableListOf<Float>()
+            val previews = mutableListOf<Float>()
+            var starts = 0
+            activity.setContent {
+                PlaybackSlider(.5f, { commits.add(it) }, onDragStart = { starts++ },
+                    onDragProgress = { previews.add(it) })
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            val view = activity.findViewById<View>(android.R.id.content)
+            var time = android.os.SystemClock.uptimeMillis()
+            fun gesture(x: Float, dx: Float) {
+                val down = time
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(down, time, action,
+                        if (action == MotionEvent.ACTION_DOWN) x else x + dx, 44f, 0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                    time += 16
+                    if (action == MotionEvent.ACTION_DOWN) check(previews.isEmpty())
+                }
+            }
+            // Calibrate using two absolute taps on the same Material track.
+            gesture(120f, 0f)
+            gesture(620f, 0f)
+            check(commits.size == 2 && commits[0] < .2f && commits[1] > .7f)
+            val px = (commits[1] - commits[0]) / 500
+            for ((x, dx) in listOf(120f to 100f, 720f to -10f, view.width / 2f to 80f)) {
+                previews.clear()
+                gesture(x, dx)
+                val expected = .5f + dx * px / 10
+                check(previews.isNotEmpty() && previews.all { kotlin.math.abs(it - expected) < .00001f })
+                check(kotlin.math.abs(commits.last() - expected) < .00001f)
+            }
+            check(starts == 3 && commits.size == 5)
+        }
+    }
+
     @Test fun pinchChangesWindowWithoutSeeking() {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -102,6 +142,31 @@ class RecorderUiTest {
     @Test fun waveformModes() = render("waveform-modes", false, 416) {
         Surface(Modifier.fillMaxSize()) {
             androidx.compose.foundation.layout.Column { WaveformSettings(WaveformMode.CLASSIC) {} }
+        }
+    }
+
+    @Test fun zoomOutDoesNotTurnOneOverviewPeakIntoASolidRectangle() {
+        // An hour at 48 kHz has multi-second bins. During a pinch, a 100 ms
+        // window can fall entirely inside a single loud bin before IO finishes.
+        val duration = 3_600_000L
+        val samples = WaveformSamples(SampleRegion(0, duration, 1080), 48000, 1)
+        samples.low[0].fill(-30000)
+        samples.high[0].fill(30000)
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.setContent {
+                AppTheme(darkTheme = false) {
+                    Surface {
+                        PlaybackWaveform(Modifier.fillMaxSize(), HomeScreenState(),
+                            PlaybackWindow(duration, 1000, 100), {}, {}, previewSamples = samples)
+                    }
+                }
+            }
+            val image = capture(activity, "zoom-out-fallback", 400)
+            // The area below the caption should match the same column inside
+            // the would-be rectangle. A translucent block is still a flash.
+            val changed = (20..800).count { x -> image.getPixel(x, 52) != image.getPixel(x, 120) }
+            check(changed < 10) { "Overview peak filled $changed columns" }
         }
     }
 
@@ -168,7 +233,7 @@ class RecorderUiTest {
             activity.setContent(parent = recomposer) {
                 AppTheme(darkTheme = false) {
                     Surface {
-                        RecordPlaybackPanel(Modifier.fillMaxSize(), state, onProgressChange = {},
+                        RecordPlaybackPanel(Modifier.fillMaxSize(), state,
                             onSeekStart = {}, onSeekProgress = {}, onSeekEnd = {}, onPlayClick = {},
                             onStopClick = {}, onPauseClick = {})
                     }

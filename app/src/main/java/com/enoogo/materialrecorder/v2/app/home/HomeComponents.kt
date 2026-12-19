@@ -24,6 +24,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,17 +52,23 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,12 +81,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.v2.app.RecordsDropDownMenu
 import com.enoogo.materialrecorder.v2.app.components.onDebounceClick
 import com.enoogo.materialrecorder.v2.data.model.PlaybackSpeed
 import com.enoogo.materialrecorder.v2.data.model.formatValue
+import kotlin.math.abs
 
 private const val ANIMATION_DURATION = 300
 
@@ -351,13 +361,66 @@ fun PlaybackSlider(
     progress: Float = 0f,
     onProgressChange: (Float) -> Unit,
     enabled: Boolean = true,
+    onDragStart: () -> Unit = {},
+    onDragProgress: (Float) -> Unit = onProgressChange,
 ) {
-    Slider(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        value = progress.coerceIn(0f, 1f),
-        enabled = enabled,
-        onValueChange = onProgressChange
-    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var trackWidth by remember { mutableIntStateOf(0) }
+    val current by rememberUpdatedState(progress.coerceIn(0f, 1f))
+    val start by rememberUpdatedState(onDragStart)
+    val preview by rememberUpdatedState(onDragProgress)
+    val commit by rememberUpdatedState(onProgressChange)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // Keep Material's keyboard and accessibility actions. Only touch input uses fine seeking.
+        Slider(
+            modifier = Modifier.fillMaxWidth(),
+            value = current,
+            enabled = enabled,
+            onValueChange = onProgressChange,
+            track = { state ->
+                SliderDefaults.Track(state, Modifier.onSizeChanged { trackWidth = it.width })
+            }
+        )
+        if (enabled) Box(Modifier.matchParentSize().pointerInput(rtl) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val width = trackWidth.coerceAtLeast(1)
+                val anchor = current
+                var dragging = false
+                var target = anchor
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val point = event.changes.singleOrNull() ?: break
+                        if (point.isConsumed || point.id != down.id) break
+                        val delta = point.position - down.position
+                        if (!dragging) {
+                            // Let the list panel handle vertical swipes. Include the initial
+                            // pixels in the drag, even for a movement shorter than touch slop.
+                            if (abs(delta.y) > maxOf(viewConfiguration.touchSlop, abs(delta.x))) break
+                            if (abs(delta.x) >= 3f && abs(delta.x) > abs(delta.y)) {
+                                dragging = true
+                                start()
+                            }
+                        }
+                        if (dragging) {
+                            val dx = if (rtl) -delta.x else delta.x
+                            target = (anchor + dx / (10f * width)).coerceIn(0f, 1f)
+                            preview(target)
+                            point.consume()
+                        } else if (!point.pressed) {
+                            val x = (down.position.x - (size.width - width) / 2f) / width
+                            commit((if (rtl) 1f - x else x).coerceIn(0f, 1f))
+                            point.consume()
+                        }
+                        if (!point.pressed) break
+                    }
+                } finally {
+                    if (dragging) commit(target)
+                }
+            }
+        })
+    }
 }
 
 @Preview(showBackground = true)
@@ -464,7 +527,9 @@ fun TimePanel(
     isRenameAvailable: Boolean,
     onRenameClick: () -> Unit,
     onDescriptionClick: () -> Unit,
-    onProgressChange: (Float) -> Unit
+    onProgressChange: (Float) -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragProgress: (Float) -> Unit = onProgressChange,
 ) {
     Column(
         modifier = Modifier
@@ -562,7 +627,7 @@ fun TimePanel(
             )
         }
         if (isSliderEnabled) {
-            PlaybackSlider(progress = progress, onProgressChange = onProgressChange)
+            PlaybackSlider(progress, onProgressChange, onDragStart = onDragStart, onDragProgress = onDragProgress)
         } else {
             Spacer(Modifier.height(20.dp))
         }

@@ -1,9 +1,19 @@
 package com.enoogo.materialrecorder.v2.audio
 
+import android.graphics.Bitmap
 import android.media.MediaFormat
 import android.util.Log
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.enoogo.materialrecorder.v2.app.home.PlaybackTrace
+import com.enoogo.materialrecorder.v2.app.home.PlaybackWindow
 import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import java.io.File
 import java.nio.ByteBuffer
@@ -23,6 +33,58 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class AacWaveformTest {
     private val dir get() = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+
+    private fun saveTrace(name: String, data: WaveformSamples) {
+        val bitmap = Bitmap.createBitmap(1080, 180, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap.asImageBitmap())
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, canvas, Size(1080f, 180f)) {
+            drawRect(Color(0xfff8f9ff))
+            val ink = Color(0xff405f86)
+            PlaybackTrace().draw(this, data, PlaybackWindow(3_600_000), 0f, 0f, ink, ink)
+        }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun hourOverviewStaysAlignedWithPcmAndZoom() = runBlocking<Unit> {
+        // Opt in with matching one-hour files that include sound and silence.
+        assumeTrue(InstrumentationRegistry.getArguments().getString("compareHour") == "true")
+        val stats = WaveformStats()
+        val aac = WaveformSession(File(dir, "3600.m4a").path, stats = stats)
+        val wav = WaveformSession(File(dir, "3600.wav").path)
+        try {
+            val region = SampleRegion(0, 3_600_000, 1080)
+            aac.initial(region)
+            aac.intermediate(region)?.let { aac.load(it, false) }
+            val full = aac.load(region, false)
+            val reads = stats.reads
+            val reference = wav.load(region, false)
+            saveTrace("aac-overview", full)
+            saveTrace("wav-overview", reference)
+            assertEquals(reference.stride, full.stride)
+            assertTrue(stats.indexBytes > 0 && reads in 256..1537)
+            val prior = stats.reusedFrames
+            val zoom = aac.load(SampleRegion(900_000, 2_700_000, 1080), false)
+            assertTrue(stats.reusedFrames > prior)
+            var error = 0.0
+            var zoomError = 0.0
+            var n = 0
+            for (i in 0 until zoom.bins) {
+                val frame = zoom.frame(i)
+                val bin = (frame / full.stride).toInt()
+                assertTrue(full.low[0][bin] <= full.high[0][bin])
+                assertTrue(zoom.low[0][i] <= zoom.high[0][i])
+                error += abs(full.high[0][bin] - reference.high[0][bin]) / 32768.0
+                zoomError += abs(full.high[0][bin] - zoom.high[0][i]) / 32768.0
+                n++
+            }
+            Log.i("WaveCheck", "hour reads=$reads pcmError=${error/n} zoomError=${zoomError/n} $stats")
+            assertTrue("WAV mean difference ${error/n}", error / n < .08)
+            assertTrue("Zoom mean difference ${zoomError/n}", zoomError / n < .08)
+        } finally {
+            aac.close()
+            wav.close()
+        }
+    }
 
     @Test fun compareWithAndroidContinuousDecode() = runBlocking<Unit> {
         val file = File(dir, "stereo.m4a")

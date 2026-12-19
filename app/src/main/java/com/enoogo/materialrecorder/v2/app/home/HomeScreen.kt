@@ -409,7 +409,9 @@ internal fun HomeScreen(
             playingRecord,
             onRenameClick = { showRenameDialog.value = true },
             onDescriptionClick = { onAction(HomeScreenAction.ShowDescriptionDialog) },
-            onProgressChange = { onAction(HomeScreenAction.OnSeekEnd(visible.time(it))) }
+            onProgressChange = { onAction(HomeScreenAction.OnSeekEnd(visible.time(it))) },
+            onDragStart = { onAction(HomeScreenAction.OnSeekStart) },
+            onDragProgress = { onAction(HomeScreenAction.OnSeekProgress(visible.time(it))) }
         )
     }
     val bottomBar: @Composable () -> Unit = {

@@ -1135,18 +1135,6 @@ class HomeViewModel @Inject constructor(
         audioPlayer.seek(mills)
     }
 
-    fun handleProgressBarStateChange(value: Float) {
-        val mills = (_state.value.waveformState.durationMills * value).toLong()
-        _state.value = _state.value.copy(
-            time = TimeUtils.formatTimeIntervalHourMinSec2(mills),
-            progress = millsToProgress(mills, _state.value.waveformState.durationMills),
-            waveformState = _state.value.waveformState.copy(
-                progressMills = mills
-            )
-        )
-        audioPlayer.seek(mills)
-    }
-
     suspend fun handlePlayClick() {
         if (!audioPlayer.isPlaying()) {
             val activeRecord = recordsDataSource.getActiveRecord()
@@ -1310,7 +1298,6 @@ class HomeViewModel @Inject constructor(
             HomeScreenAction.OnSeekStart -> handleSeekStart()
             is HomeScreenAction.OnSeekProgress -> handleSeekProgress(action.mills)
             is HomeScreenAction.OnSeekEnd -> handleSeekEnd(action.mills)
-            is HomeScreenAction.OnProgressBarStateChange -> handleProgressBarStateChange(action.value)
             HomeScreenAction.OnPauseClick -> handlePlaybackPauseClick()
             HomeScreenAction.OnPlayClick -> {
                 viewModelScope.launch(ioDispatcher) {
@@ -1617,7 +1604,6 @@ sealed class HomeScreenAction {
     data object OnDeleteRecordingProgressClick : HomeScreenAction()
     data class OnSeekProgress(val mills: Long) : HomeScreenAction()
     data class OnSeekEnd(val mills: Long) : HomeScreenAction()
-    data class OnProgressBarStateChange(val value: Float) : HomeScreenAction()
     data class SetBluetoothMicEnabled(val enabled: Boolean) : HomeScreenAction()
     data class SelectBluetoothDevice(val device: BluetoothDeviceInfo?) : HomeScreenAction()
     data class SetAlwaysUseBluetoothMic(val enabled: Boolean) : HomeScreenAction()

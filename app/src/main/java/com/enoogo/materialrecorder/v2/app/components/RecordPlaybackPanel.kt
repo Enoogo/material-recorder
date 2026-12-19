@@ -45,7 +45,6 @@ internal fun RecordPlaybackPanel(
     modifier: Modifier,
     uiState: HomeScreenState,
     isBookmarked: Boolean = false,
-    onProgressChange: (Float) -> Unit,
     onSeekStart: () -> Unit,
     onSeekProgress: (Long) -> Unit,
     onSeekEnd: (Long) -> Unit,
@@ -146,9 +145,12 @@ internal fun RecordPlaybackPanel(
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
+        val timeline = PlaybackWindow(uiState.waveformState.durationMills.coerceAtLeast(0))
         PlaybackSlider(
             progress = uiState.progress,
-            onProgressChange = onProgressChange
+            onProgressChange = { onSeekEnd(timeline.time(it)) },
+            onDragStart = onSeekStart,
+            onDragProgress = { onSeekProgress(timeline.time(it)) }
         )
         // Prev / Play controls / Next row
         // Row mirrors button positions in RTL automatically, but the skip icons keep
@@ -218,7 +220,6 @@ fun PlaybackPanelPreview() {
                 isStopRecordingButtonAvailable = true,
             ),
             isBookmarked = false,
-            onProgressChange = {},
             onSeekStart = {},
             onSeekProgress = {},
             onSeekEnd = {},

@@ -585,13 +585,6 @@ internal fun RecordsScreen(
                         showRecordPlaybackPanel = uiState.showRecordPlaybackPanel,
                         uiHomeState = uiHomeState,
                         isBookmarked = uiState.activeRecord?.isBookmarked ?: false,
-                        onProgressChange = {
-                            onHomeAction(
-                                HomeScreenAction.OnProgressBarStateChange(
-                                    it
-                                )
-                            )
-                        },
                         onSeekStart = { onHomeAction(HomeScreenAction.OnSeekStart) },
                         onSeekProgress = { onHomeAction(HomeScreenAction.OnSeekProgress(it)) },
                         onSeekEnd = { onHomeAction(HomeScreenAction.OnSeekEnd(it)) },
