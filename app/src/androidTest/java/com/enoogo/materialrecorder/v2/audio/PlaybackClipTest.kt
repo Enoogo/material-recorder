@@ -221,6 +221,7 @@ class PlaybackClipTest {
                 assertTrue(exact.low[0].all { it < 0 })
                 android.util.Log.i("WaveformTest", "WAV exact=${android.os.SystemClock.elapsedRealtime() - start}ms")
             }
+            session.close()
         }
     }
 
@@ -254,6 +255,7 @@ class PlaybackClipTest {
             val detail = session.load(SampleRegion(1_789_053, 1_789_103, 1080), false)
             assertTrue(detail.hasData())
             assertSame(view, session.load(region, false))
+            session.close()
         }
     }
 
@@ -267,8 +269,9 @@ class PlaybackClipTest {
                 val session = WaveformSession(input.path)
                 val overview = SampleRegion(0, duration, 640)
                 val preview = session.load(overview, false)
-                val points = WaveformSession(input.path, WaveformMode.SINGLE)
-                    .load(SampleRegion(250, duration - 1000, 211), false)
+                val single = WaveformSession(input.path, WaveformMode.SINGLE)
+                val points = single.load(SampleRegion(250, duration - 1000, 211), false)
+                single.close()
                 assertTrue("Missing $extension single points", points.low[0].indices.count {
                     points.low[0][it] == points.high[0][it]
                 } >= 209)
@@ -278,12 +281,15 @@ class PlaybackClipTest {
                 assertTrue(exact.high[0].takeLast(16).any { it > 0 })
                 assertTrue(exact.high[0].take(16).any { it > 0 })
                 assertSame(exact, session.load(overview, false))
+                session.close()
             }
             val clip = files.newFile("clip-$extension.wav")
             decodeSelection(input.path, 100L..300L, clip)
             assertTrue(clip.length() > 44)
-            val samples = WaveformSession(input.path).load(SampleRegion(100, 300, 48000), precise = true)
-            val head = WaveformSession(input.path).load(SampleRegion(0, 500, 48000), precise = true)
+            val reader = WaveformSession(input.path)
+            val samples = reader.load(SampleRegion(100, 300, 48000), precise = true)
+            val head = reader.load(SampleRegion(0, 500, 48000), precise = true)
+            reader.close()
             assertTrue("$extension missing samples at the beginning", head.low[0].take(500).any { it < 0 })
             assertTrue("$extension missing PCM frames", (0 until head.bins).all {
                 head.low[0][it] <= head.high[0][it]

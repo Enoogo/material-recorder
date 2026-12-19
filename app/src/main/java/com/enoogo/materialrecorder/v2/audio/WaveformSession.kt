@@ -5,13 +5,28 @@ import android.media.MediaFormat
 import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Owned by a single visible recording. No waveform is written to disk or kept by the service. */
 internal class WaveformSession(
     private val path: String, private val mode: WaveformMode = WaveformMode.CLASSIC,
+    private val stats: WaveformStats? = null,
 ) {
+    private var aac: AacWaveformDecoder? = null
+    private var usePlatform = stats?.platformOnly == true
+
+    suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
+        lock.withLock {
+            cache.clear()
+            aac?.close()
+            aac = null
+        }
+    }
     private val lock = Mutex()
     private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
     private data class Entry(
@@ -147,6 +162,23 @@ internal class WaveformSession(
         progress: (WaveformSamples, Long) -> Unit,
     ): WaveformSamples {
         val schedule = if (mode == WaveformMode.SINGLE) PointSchedule(region.columns, overview, previous?.data) else null
+        if (!usePlatform && (path.endsWith(".m4a", true) || path.endsWith(".mp4", true))) {
+            try {
+                val reader = aac ?: AacWaveformDecoder.open(path, stats).also { aac = it }
+                return reader.render(region, stepUs, schedule, overview,
+                    if (schedule != null) previous?.data else previous?.partial, previous?.completed ?: 0, progress)
+            } catch (cancel: CancellationException) {
+                // A canceled queue may have an outstanding slot or unconsumed output.
+                // Drop it before servicing the next viewport.
+                aac?.abort()
+                throw cancel
+            } catch (e: Exception) {
+                aac?.close()
+                aac = null
+                usePlatform = true
+                if (stats != null) android.util.Log.w("WaveBench", "Using platform reader", e)
+            }
+        }
         var samples: WaveformSamples? = null
         val resumeMs = previous?.let { it.data.frame(it.completed) * 1000 / it.data.rate } ?: 0
         val startMs = resumeMs.coerceIn(region.startMs, region.endMs - 1)
@@ -175,7 +207,7 @@ internal class WaveformSession(
                 target.append(data, timeUs)
                 if (stepUs == 0L) progress(target, timeUs * target.rate / 1_000_000)
             }
-        }, stepUs, points = schedule)
+        }, stepUs, points = schedule, stats = stats)
         return checkNotNull(samples)
     }
 }

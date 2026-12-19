@@ -1,0 +1,5 @@
+cancelUs=3721 open=1 codec=3 seek=0 reads=27 index=675008 flush=0 packets=247 reused=0 pcm=71680 setupUs=132732 seekUs=901 inUs=25311 outUs=27587
+CLASSIC checked=16732 different=0 maxError=0 open=1 codec=4 seek=0 reads=203 index=6212 flush=4 packets=3777 reused=108544 pcm=753664 setupUs=74899 seekUs=5152 inUs=416361 outUs=495034
+DETAILED checked=16732 different=0 maxError=0 open=1 codec=4 seek=0 reads=235 index=6212 flush=4 packets=3873 reused=108544 pcm=753664 setupUs=75139 seekUs=6062 inUs=424553 outUs=504077
+SINGLE checked=10794 different=0 maxError=0 open=1 codec=2 seek=0 reads=166 index=6212 flush=6 packets=2037 reused=122880 pcm=1196032 setupUs=36100 seekUs=4148 inUs=318570 outUs=262257
+pointPanExtra=2 open=1 codec=1 seek=0 reads=2161 index=675008 flush=2 packets=4322 reused=1104896 pcm=4194304 setupUs=72287 seekUs=624179 inUs=567787 outUs=500287

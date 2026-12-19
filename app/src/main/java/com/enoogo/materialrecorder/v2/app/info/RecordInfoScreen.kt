@@ -317,8 +317,12 @@ private fun RecordOverview(record: RecordInfoState) {
         if (amps.isNotEmpty() || record.duration <= 0) return@LaunchedEffect
         try {
             amps = withContext(Dispatchers.IO) {
-                val data = WaveformSession(record.location)
-                    .load(SampleRegion(0, record.duration, 360), precise = false)
+                val reader = WaveformSession(record.location)
+                val data = try {
+                    reader.load(SampleRegion(0, record.duration, 360), precise = false)
+                } finally {
+                    reader.close()
+                }
                 IntArray(data.bins) { bin ->
                     var peak = 0
                     for (c in 0 until data.channels) {

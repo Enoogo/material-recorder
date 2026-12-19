@@ -42,11 +42,21 @@ internal interface PcmSink {
     fun write(data: ByteBuffer, timeUs: Long)
 }
 
+private fun MediaExtractor.timedSeek(stats: WaveformStats?, time: Long, mode: Int) {
+    if (stats == null) return seekTo(time, mode)
+    val start = System.nanoTime()
+    seekTo(time, mode)
+    stats.seeks++
+    stats.seekNs += System.nanoTime() - start
+}
+
 internal suspend fun readPcm(
     path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0,
-    points: PointSchedule? = null,
+    points: PointSchedule? = null, stats: WaveformStats? = null,
 ) {
     require(range.first >= 0 && range.last > range.first)
+    val started = if (stats != null) System.nanoTime() else 0L
+    if (stats != null) stats.opens++
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(path)
@@ -56,9 +66,9 @@ internal suspend fun readPcm(
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
-        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs, points) else null
+        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs, points, stats) else null
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
-            extractor.seekTo(range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            extractor.timedSeek(stats, range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             pcm.configure(format)
             val buffer = ByteBuffer.allocateDirect(256 * 1024)
             while (extractor.sampleTime >= 0 && extractor.sampleTime < range.last * 1000) {
@@ -72,6 +82,7 @@ internal suspend fun readPcm(
                 if (sampler != null && !sampler.advanceToBurst(extractor, 0)) break
             }
         } else {
+            if (stats != null) stats.codecs++
             val decoder = MediaCodec.createDecoderByType(mime)
             try {
                 // Apply the track's encoder delay once on its timeline. MediaCodec would
@@ -85,10 +96,11 @@ internal suspend fun readPcm(
                 format.setInteger(MediaFormat.KEY_ENCODER_PADDING, 0)
                 // Seeking to zero can skip the AAC priming packet. Keep it for codec overlap.
                 val seekUs = (range.first - if (sampler != null) 25 else 250) * 1000
-                if (seekUs > 0) extractor.seekTo(seekUs + delayUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                if (seekUs > 0) extractor.timedSeek(stats, seekUs + delayUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                decoder.decode(extractor, range.last * 1000 + delayUs, delayUs, pcm, sampler)
+                if (stats != null) stats.setupNs += System.nanoTime() - started
+                decoder.decode(extractor, range.last * 1000 + delayUs, delayUs, pcm, sampler, stats)
             } finally {
                 decoder.release()
             }
@@ -102,6 +114,7 @@ internal suspend fun readPcm(
  * Exact reads and clip exports always use an uninterrupted stream. */
 private class PacketSampler(
     private val startUs: Long, private val endUs: Long, private val stepUs: Long, private val points: PointSchedule?,
+    private val stats: WaveformStats?,
 ) {
     private var packets = 0
     private var burst = 0L
@@ -120,9 +133,9 @@ private class PacketSampler(
                 val target = startUs + (endUs - startUs) * burst / points.columns
                 if (target + 1_000 >= time) {
                     if (target - time > 60_000) {
-                        source.seekTo(target + delayUs - 24_000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                        source.timedSeek(stats, target + delayUs - 24_000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                         if (source.sampleTrackIndex < 0 || source.sampleTime - delayUs <= time) {
-                            source.seekTo(time + delayUs, MediaExtractor.SEEK_TO_NEXT_SYNC)
+                            source.timedSeek(stats, time + delayUs, MediaExtractor.SEEK_TO_NEXT_SYNC)
                             if (source.sampleTime - delayUs < time) return false
                         }
                     }
@@ -140,9 +153,9 @@ private class PacketSampler(
         val target = base + burst * stepUs + sampleOffset(burst, stepUs / 2)
         if (target >= endUs + delayUs) return false
         if (target - time > stepUs / 2) {
-            source.seekTo(target, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            source.timedSeek(stats, target, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             if (source.sampleTrackIndex >= 0 && source.sampleTime < time) {
-                source.seekTo(target, MediaExtractor.SEEK_TO_NEXT_SYNC)
+                source.timedSeek(stats, target, MediaExtractor.SEEK_TO_NEXT_SYNC)
             }
             if (source.sampleTrackIndex < 0 || source.sampleTime < time) return false
         }
@@ -151,7 +164,7 @@ private class PacketSampler(
 }
 
 private suspend fun MediaCodec.decode(
-    source: MediaExtractor, endUs: Long, delayUs: Long, pcm: PcmSink, sampler: PacketSampler?
+    source: MediaExtractor, endUs: Long, delayUs: Long, pcm: PcmSink, sampler: PacketSampler?, stats: WaveformStats?
 ) {
     val info = MediaCodec.BufferInfo()
     // MP4/3GP edit lists can put the decoder priming packet before time zero.
@@ -164,7 +177,9 @@ private suspend fun MediaCodec.decode(
         currentCoroutineContext().ensureActive()
         var queued = false
         if (!finishedInput) {
+            val inputStart = if (stats != null) System.nanoTime() else 0L
             val index = dequeueInputBuffer(10_000)
+            if (stats != null) stats.inputNs += System.nanoTime() - inputStart
             if (index >= 0) {
                 queued = true
                 val time = source.sampleTime
@@ -175,6 +190,7 @@ private suspend fun MediaCodec.decode(
                     queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     finishedInput = true
                 } else {
+                    if (stats != null) stats.queued++
                     queueInputBuffer(index, 0, size, time + shiftUs, 0)
                     if (source.advance() && sampler != null) {
                         previewDone = !sampler.advanceToBurst(source, delayUs)
@@ -184,7 +200,9 @@ private suspend fun MediaCodec.decode(
         }
         // Feed a preview codec until its queue fills instead of waiting for output
         // after every input packet. Once full, block for output rather than spinning.
+        val outputStart = if (stats != null) System.nanoTime() else 0L
         val index = dequeueOutputBuffer(info, if (sampler != null && queued && !finishedInput) 0L else 10_000L)
+        if (stats != null) stats.outputNs += System.nanoTime() - outputStart
         if (sampler != null) {
             idlePolls = if (!queued && index == MediaCodec.INFO_TRY_AGAIN_LATER) idlePolls + 1 else 0
             if (idlePolls >= 50) break // Keep the preview already decoded by a stalled codec.

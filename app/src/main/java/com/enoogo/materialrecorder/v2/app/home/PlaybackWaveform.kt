@@ -67,15 +67,15 @@ internal fun PlaybackWaveform(
     var width by remember { mutableStateOf(0) }
     var touching by remember(state.recordPath, state.recordId) { mutableStateOf(false) }
     val mode = state.waveformMode
-    val session = remember(state.recordPath, state.recordId, mode) { WaveformSession(state.recordPath, mode) }
-    val requested = remember(window, width, session, previewSamples) {
+    val sessionKey = remember(state.recordPath, state.recordId, mode) { Any() }
+    val requested = remember(window, width, sessionKey, previewSamples) {
         when {
             state.recordPath.isBlank() || previewSamples != null || width <= 0 || window.span <= 0 -> null
             mode == WaveformMode.SINGLE -> SampleRegion(window.start, window.end, width)
             else -> SampleRegion.forWindow(window.start, window.span, window.duration, width)
         }
     }
-    val views = remember(session, window.duration) { WaveformViews(window.duration) }
+    val views = remember(sessionKey, window.duration) { WaveformViews(window.duration) }
     var failed by remember(views) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latest by rememberUpdatedState(requested)
@@ -86,44 +86,53 @@ internal fun PlaybackWaveform(
     LaunchedEffect(views, lifecycle, width, requested != null) {
         if (requested == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val full = SampleRegion(0, window.duration, width)
-            if (!views.hasOverview) {
-                try {
-                    views.publish(withContext(Dispatchers.IO) { session.initial(full) })
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    Timber.w(e, "Overview unavailable")
-                }
-            }
-            snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
-                if (region == null) return@collectLatest
-                failed = false
-                // A pinch or fling only transforms cached data. If fingers pause, allow
-                // a small preview, but don't start an exact scan while touching.
-                if (moving) {
-                    delay(90)
-                    if (mode == WaveformMode.SINGLE || compact) return@collectLatest
-                }
-                try {
-                    if (!views.contains(region) && (moving || mode == WaveformMode.SINGLE)) {
-                        // After a zoom, interlace long compressed point views on their own
-                        // grid too. A reused overview never needs a second sample per pixel.
-                        views.publish(withContext(Dispatchers.IO) { session.initial(region) })
+            val reader = WaveformSession(state.recordPath, mode)
+            try {
+                val full = SampleRegion(0, window.duration, width)
+                if (!views.hasOverview) {
+                    try {
+                        views.publish(withContext(Dispatchers.IO) { reader.initial(full) })
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (e: Exception) {
+                        Timber.w(e, "Overview unavailable")
                     }
-                    if (!moving && !views.contains(region)) {
-                        views.publish(withContext(Dispatchers.IO) { session.load(region, precise = false) })
-                    }
-                    if (!moving && mode.refine(current.span, compact)) {
-                        delay(if (mode == WaveformMode.CLASSIC) 320 else 180)
-                        views.publish(withContext(Dispatchers.IO) { session.load(region, precise = true) })
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    Timber.w(e, "Could not load waveform samples")
-                    failed = views.covering(current) == null
                 }
+                snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
+                    if (region == null) return@collectLatest
+                    failed = false
+                    // A pinch or fling only transforms cached data. If fingers pause, allow
+                    // a small preview, but don't start an exact scan while touching.
+                    if (moving) {
+                        delay(90)
+                        if (mode == WaveformMode.SINGLE || compact) return@collectLatest
+                    }
+                    try {
+                        suspend fun publish(read: suspend () -> WaveformSamples) {
+                            val result = withContext(Dispatchers.IO) { read() }
+                            // A gesture may have advanced before snapshotFlow dispatched.
+                            if (region == latest && moving == touching) views.publish(result)
+                        }
+                        if (!views.contains(region) && (moving || mode == WaveformMode.SINGLE ||
+                                region != full && region.endMs - region.startMs > 10_000)) {
+                            publish { reader.initial(region) }
+                        }
+                        if (!moving && region == latest && !views.contains(region)) {
+                            publish { reader.load(region, precise = false) }
+                        }
+                        if (!moving && mode.refine(current.span, compact)) {
+                            delay(if (mode == WaveformMode.CLASSIC) 320 else 180)
+                            if (!touching && region == latest) publish { reader.load(region, precise = true) }
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (e: Exception) {
+                        Timber.w(e, "Could not load waveform samples")
+                        failed = views.covering(current) == null
+                    }
+                }
+            } finally {
+                reader.close()
             }
         }
     }
@@ -142,9 +151,9 @@ internal fun PlaybackWaveform(
     val position by rememberUpdatedState(state.waveformState.progressMills)
     val colors = MaterialTheme.colorScheme
     val touchCallback by rememberUpdatedState(onTouch)
-    val trace = remember(session) { PlaybackTrace() }
+    val trace = remember(sessionKey) { PlaybackTrace() }
     val textPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
-    Canvas(modifier.clipToBounds().onSizeChanged { width = it.width }.pointerInput(session, window.duration) {
+    Canvas(modifier.clipToBounds().onSizeChanged { width = it.width }.pointerInput(sessionKey, window.duration) {
         awaitEachGesture {
             val down = awaitFirstDown()
             var view = current

@@ -95,6 +95,29 @@ internal class WaveformSamples(
         addFrames(scratch, begin, size / channels)
     }
 
+    /** Feed one authentic decoded block, trimming guard frames at viewport boundaries. */
+    fun addPacket(values: ShortArray, offset: Long, known: PointSchedule? = null) {
+        val begin = maxOf(offset, firstFrame)
+        val end = minOf(offset + values.size / channels, endFrame)
+        if (begin >= end) return
+        if (!single) {
+            addFrames(values, begin, (end - begin).toInt(), ((begin - offset) * channels).toInt())
+            return
+        }
+        val length = endFrame - firstFrame
+        var i = (((begin - firstFrame) * bins + length - 1) / length).toInt()
+        while (i < bins && frame(i) < end) {
+            if (low[0][i] > high[0][i] && (known == null || known.wants(i))) {
+                val base = ((frame(i) - offset) * channels).toInt()
+                for (c in 0 until channels) {
+                    low[c][i] = values[base + c]
+                    high[c][i] = values[base + c]
+                }
+            }
+            i++
+        }
+    }
+
     /** Reduce a whole run at a time. Avoid a division and nested channel loop per PCM value. */
     fun addFrames(values: ShortArray, offset: Long, count: Int, from: Int = 0) {
         var frame = offset

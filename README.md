@@ -2,7 +2,7 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.2.2/Material-Recorder-1.2.2.apk">下载 1.2.2 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.2.3/Material-Recorder-1.2.3.apk">下载 1.2.3 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
@@ -19,7 +19,7 @@
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.2.2](https://github.com/Enoogo/material-recorder/releases/tag/1.2.2) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.2.3](https://github.com/Enoogo/material-recorder/releases/tag/1.2.3) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
@@ -38,6 +38,12 @@ Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio R
   <img src="Pictures/samples.png" width="48%" alt="1 毫秒内的 48 个采样值，圆点标出各采样位置">
   <br><sub>48 kHz 单声道示例。左图显示 40 毫秒，右图显示 1 毫秒。中间横线表示零振幅。</sub>
 </p>
+
+### M4A 波形读取
+
+1.2.3 会为常见的单音轨 AAC-LC 录音在内存中建立音频包位置表。放大和横移时，播放器会复用已经解码的相邻采样，优先补充新进入视野的部分。打开其他录音或离开播放器后释放这些数据。录音结束时无需等待整段解析，不写入永久波形文件或数据库。
+
+浏览长录音建议使用经典峰值。精细峰值需要逐包解码可见范围内的全部音频，时间较长。单点采样只显示指定位置的真实采样，解码器仍需读取相邻音频包。遇到不支持直接读取的文件时，播放器会自动使用原有 Android 解码路径。查看[模拟器实测与测试方法](benchmarks/1.2.3/README.md)。
 
 ### 选择波形渲染方式
 

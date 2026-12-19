@@ -79,7 +79,7 @@ Recording and playback run as **foreground services** (`AudioRecordingService`, 
 
 ## Waveform Visualization
 
-The waveform UI has two distinct lifecycles: a **live** waveform that scrolls during active recording, and a **static** waveform rendered from a persisted amplitude array for finished records. Both V1 and V2 follow the same conceptual pipeline but with different recorder/UI stacks. The post-recording decoder is **shared** between V1 and V2.
+The waveform UI has two distinct lifecycles: a **live** waveform that scrolls during active recording, and a **playback** waveform read on demand for the visible recording. The active V2 player uses a temporary memory cache. The persisted amplitude pipeline described below applies to legacy data.
 
 ### Live waveform (during recording)
 
@@ -100,7 +100,9 @@ The live waveform deliberately keeps in memory **only the slice currently visibl
 
 ### Static waveform (after recording stops)
 
-When recording finishes the **entire** audio file is decoded once to extract a downsampled amplitude array, which is persisted alongside the record. The UI then reads that array to draw the full-duration waveform of any saved recording.
+**Active V2 player** — `PlaybackWaveform` owns a lifecycle-scoped `WaveformSession`. Keep decoding off the main thread. `WaveformViews` retains a recording-wide fallback and recent viewports. The session uses `WavPcm` for PCM16 WAV, `AacPacketIndex` and `AacWaveformDecoder` for compatible M4A, and the platform `readPcm` path for other layouts. Always close the session on exit. Keep previews separate from exact per-channel PCM. Do not store new waveform data in Room, start decoding from the stop-recording service, or persist the temporary packet table. The recording recovery sidecar is independent.
+
+The following notes document the older persisted waveform pipeline.
 
 **Decoding pipeline (shared by V1 and V2):**
 
@@ -108,10 +110,7 @@ When recording finishes the **entire** audio file is decoded once to extract a d
 2. `AudioDecoder` uses Android's `MediaExtractor` + `MediaCodec` to stream PCM frames from the recorded file (works for WAV, M4A, 3GP, etc.). For each frame it reads 16-bit shorts, takes the per-frame max across channels, applies a sqrt gain curve, and appends one integer to `IntArrayList gains`. Frame size is derived from `sampleRate / dpPerSec` (`calculateSamplesPerFrame()`), so the output is **already a UI-sized, simplified amplitude array** — not the raw PCM.
 3. `DecodeService` orchestrates the work as a foreground service. Decoding is **skipped for very long recordings** (longer than `AppConstants.DECODE_DURATION` = 2 hours, see `DecodeService.kt:251`) — those records never get a persisted `amps` array and fall back to a non-waveform UI.
 
-**V2 storage and display:**
-
-- `DecodeService.startNotificationV2()` is invoked from `AudioRecordingService` when recording stops. After decode, it writes the amplitude array into the Room entity via `recordsDataSource.updateRecord(record.copy(amps = data, isWaveformProcessed = true))`. The amplitudes live on `v2/data/room/Record.amps: IntArray`.
-- For display, `v2/app/info/widget/WaveformWidget.kt` (and `WaveformStaticWidget`) reads `Record.amps` and resamples it to the canvas width: `samplePerPx = durationSample / canvasWidth`, then for each pixel picks `amps[(index * samplePerPx).toInt()]` and normalizes against `AppConstantsV2.WAVEFORM_AMPLITUDE_MAX_VALUE` (32767f).
+**V2 compatibility** — The details view can still display an existing thumbnail, otherwise it reads a transient preview. The two playback panels use the audio file itself.
 
 **V1 storage and display:**
 
@@ -140,7 +139,7 @@ So a 9s record renders at `widthScale = 0.75` (about three-quarters of one scree
 - V1 newer view: `WaveformViewNew.calculateScale()` (`WaveformViewNew.kt:234`) implements the same branch.
 - V1 legacy view (`WaveformView.java`): uses an older but conceptually equivalent rule via `ARApplication.getDpPerSecond(durationSec)` (`ARApplication.kt:234`). For `durationSec > LONG_RECORD_THRESHOLD_SECONDS` (20s), it computes `dpPerSec = WAVEFORM_WIDTH × screenWidthDp / durationSec` so the whole record fits 1.5 screens; otherwise it uses the fixed `SHORT_RECORD_DP_PER_SECOND` (25 dp/s), which gives short records a natural, un-stretched density. The threshold (20s) and short-record formula differ from the newer code (18s, linear interpolation), but the intent is identical.
 
-When working on waveform layout, **never hardcode width assumptions** — always derive from `widthScale` / `dpPerSec` so short and long records behave correctly.
+For legacy and live waveform layouts derive scale from `widthScale` / `dpPerSec`. V2 playback uses the measured pixel width and the current time window.
 
 ### Practical notes
 
