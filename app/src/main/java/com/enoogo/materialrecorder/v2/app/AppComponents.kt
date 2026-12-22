@@ -53,7 +53,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -346,16 +345,9 @@ fun RenameAlertDialog(
     onDontAskAgain: (Boolean) -> Unit = {},
     showDontAskAgain: Boolean = false
 ) {
-    val currentValue = remember { mutableStateOf(recordName) }
+    val currentValue = remember(recordName) { EditableText(recordName) }
     val checkedState = remember { mutableStateOf(false) }
-    val isNameEmpty = currentValue.value.isBlank()
-    // If recordName arrives after first composition (e.g. async state update), populate
-    // the field as long as the user hasn't started typing yet.
-    LaunchedEffect(recordName) {
-        if (currentValue.value != recordName) {
-            currentValue.value = recordName
-        }
-    }
+    val isNameEmpty = currentValue.text.isBlank()
     AlertDialog(
         title = {
             Row(
@@ -373,11 +365,9 @@ fun RenameAlertDialog(
             val localFocusManager = LocalFocusManager.current
             Column {
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().editable(currentValue, autoFocus = true),
                     value = currentValue.value,
-                    onValueChange = {
-                        currentValue.value = it
-                    },
+                    onValueChange = currentValue::update,
                     placeholder = {
                         Text(text = stringResource(id = R.string.rename), fontSize = 18.sp)
                     },
@@ -423,7 +413,7 @@ fun RenameAlertDialog(
             TextButton(
                 enabled = !isNameEmpty,
                 onClick = {
-                    onAcceptClick(currentValue.value)
+                    onAcceptClick(currentValue.text)
                     if (showDontAskAgain) {
                         onDontAskAgain(checkedState.value)
                     }
@@ -465,23 +455,12 @@ fun UpdateNameAndDescriptionDialog(
     onDontAskAgain: (Boolean) -> Unit = {},
     showDontAskAgain: Boolean = false,
 ) {
-    val nameValue = remember { mutableStateOf(recordName) }
-    val descriptionValue = remember { mutableStateOf(recordDescription) }
+    val nameValue = remember(recordName) { EditableText(recordName) }
+    val descriptionValue = remember(recordDescription) { EditableText(recordDescription, RECORD_DESCRIPTION_MAX_LENGTH) }
     val writeToFile = remember { mutableStateOf(initialWriteToFile && isWriteToFileSupported) }
     val dontAskAgainChecked = remember { mutableStateOf(false) }
     val effectiveWriteToFile = isWriteToFileSupported && writeToFile.value
-    val isNameEmpty = nameValue.value.isBlank()
-
-    LaunchedEffect(recordName) {
-        if (nameValue.value != recordName) {
-            nameValue.value = recordName
-        }
-    }
-    LaunchedEffect(recordDescription) {
-        if (descriptionValue.value != recordDescription) {
-            descriptionValue.value = recordDescription
-        }
-    }
+    val isNameEmpty = nameValue.text.isBlank()
 
     AlertDialog(
         title = {
@@ -501,9 +480,9 @@ fun UpdateNameAndDescriptionDialog(
             val localFocusManager = LocalFocusManager.current
             Column {
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().editable(nameValue),
                     value = nameValue.value,
-                    onValueChange = { nameValue.value = it },
+                    onValueChange = nameValue::update,
                     label = { Text(text = stringResource(id = R.string.rename)) },
                     textStyle = TextStyle.Default.copy(fontSize = 20.sp),
                     isError = isNameEmpty,
@@ -514,18 +493,16 @@ fun UpdateNameAndDescriptionDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().editable(descriptionValue),
                     value = descriptionValue.value,
-                    onValueChange = {
-                        if (it.length <= RECORD_DESCRIPTION_MAX_LENGTH) descriptionValue.value = it
-                    },
+                    onValueChange = descriptionValue::update,
                     label = { Text(text = stringResource(id = R.string.rec_description)) },
                     placeholder = { Text(text = stringResource(id = R.string.rec_description_hint)) },
                     minLines = 2,
                     maxLines = 5,
                     supportingText = {
                         Text(
-                            text = "${descriptionValue.value.length}/$RECORD_DESCRIPTION_MAX_LENGTH",
+                            text = "${descriptionValue.text.length}/$RECORD_DESCRIPTION_MAX_LENGTH",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = androidx.compose.ui.text.style.TextAlign.End,
                         )
@@ -592,7 +569,7 @@ fun UpdateNameAndDescriptionDialog(
             TextButton(
                 enabled = !isNameEmpty,
                 onClick = {
-                    onAcceptClick(nameValue.value, descriptionValue.value, effectiveWriteToFile)
+                    onAcceptClick(nameValue.text, descriptionValue.text, effectiveWriteToFile)
                     if (showDontAskAgain) {
                         onDontAskAgain(dontAskAgainChecked.value)
                     }
@@ -649,17 +626,10 @@ fun EditDescriptionDialog(
     initialWriteToFile: Boolean,
     isWriteToFileSupported: Boolean,
 ) {
-    val currentValue = remember { mutableStateOf(initialDescription) }
+    val currentValue = remember(initialDescription) { EditableText(initialDescription, RECORD_DESCRIPTION_MAX_LENGTH) }
     val writeToFile = remember { mutableStateOf(initialWriteToFile) }
     // 3GP and similar containers can't store a comment tag, so file-write is forced off.
     val effectiveWriteToFile = isWriteToFileSupported && writeToFile.value
-    // If the description arrives after first composition (async state update),
-    // populate the field as long as the user hasn't started typing yet.
-    LaunchedEffect(initialDescription) {
-        if (currentValue.value != initialDescription) {
-            currentValue.value = initialDescription
-        }
-    }
     AlertDialog(
         title = {
             Row(
@@ -676,11 +646,9 @@ fun EditDescriptionDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().editable(currentValue, autoFocus = true),
                     value = currentValue.value,
-                    onValueChange = {
-                        if (it.length <= RECORD_DESCRIPTION_MAX_LENGTH) currentValue.value = it
-                    },
+                    onValueChange = currentValue::update,
                     placeholder = {
                         Text(text = stringResource(id = R.string.rec_description_hint))
                     },
@@ -688,7 +656,7 @@ fun EditDescriptionDialog(
                     maxLines = 9,
                     supportingText = {
                         Text(
-                            text = "${currentValue.value.length}/$RECORD_DESCRIPTION_MAX_LENGTH",
+                            text = "${currentValue.text.length}/$RECORD_DESCRIPTION_MAX_LENGTH",
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = androidx.compose.ui.text.style.TextAlign.End,
                         )
@@ -727,7 +695,7 @@ fun EditDescriptionDialog(
         onDismissRequest = { onDismissClick() },
         confirmButton = {
             TextButton(
-                onClick = { onAcceptClick(currentValue.value, effectiveWriteToFile) }
+                onClick = { onAcceptClick(currentValue.text, effectiveWriteToFile) }
             ) {
                 Text(stringResource(id = R.string.btn_save))
             }

@@ -43,7 +43,7 @@ class WavRecorderV2 @Inject constructor(
     private val coroutineScope: CoroutineScope,
 ) : RecorderV2 {
 
-    private var audioRecord: AudioRecord? = null
+    @Volatile private var audioRecord: PcmReader? = null
     private var recordingJob: Job? = null
 
     @Volatile private var _isRecording: Boolean = false
@@ -124,7 +124,7 @@ class WavRecorderV2 @Inject constructor(
             .coerceAtMost(bufferSize)
 
         val recorder = try {
-            AudioRecordFactory.create(
+            PcmReader(
                 audioInput, sampleRate, channelConfig, audioEncoding, bufferSize
             )
         } catch (e: SecurityException) {
@@ -194,9 +194,9 @@ class WavRecorderV2 @Inject constructor(
             try {
                 fos = FileOutputStream(outputFile, true) // append after the placeholder header
                 while (isActive && _isRecording && currentRun === run) {
-                    if (_isPaused) {
+                    if (_isPaused && recorder.buffered == null) {
                         // Read and discard PCM data to prevent accumulating stale audio during pause
-                        val readResult = recorder.read(buffer, 0, readChunkSize)
+                        val readResult = recorder.read(buffer, readChunkSize)
                         if (readResult < 0) {
                             Timber.e("AudioRecord read error during pause: $readResult")
                             failed = true
@@ -204,7 +204,8 @@ class WavRecorderV2 @Inject constructor(
                         }
                         continue
                     }
-                    val readResult = recorder.read(buffer, 0, readChunkSize)
+                    val readResult = recorder.read(buffer, readChunkSize)
+                    if (readResult == 0 && recorder.buffered != null) break
                     if (readResult > 0) {
                         fos.write(buffer, 0, readResult)
                         totalBytesWritten += readResult
@@ -324,6 +325,7 @@ class WavRecorderV2 @Inject constructor(
 
     override fun resumeRecording(): Boolean {
         if (!_isRecording || !_isPaused) return false
+        audioRecord?.buffered?.pause(false)
         _isPaused = false
         emitEvent(RecorderEvent.OnResumeRecording)
         scheduleRecordingTimeUpdateBuffered()
@@ -340,6 +342,7 @@ class WavRecorderV2 @Inject constructor(
             Timber.e("Recording has already paused")
             return false
         }
+        audioRecord?.buffered?.pause(true)
         _isPaused = true
         emitEvent(RecorderEvent.OnPauseRecording)
         return true
@@ -350,6 +353,12 @@ class WavRecorderV2 @Inject constructor(
         if (!_isRecording) {
             Timber.e("Recording has already stopped or hasn't started")
             return false
+        }
+        // A stop can arrive while the prefix is still being written. Close the
+        // producer now, but drain every frame up to the stop before finalising.
+        audioRecord?.buffered?.let {
+            it.finish()
+            return true
         }
         // Flip the flags only; the recording coroutine finishes its current read(), flushes the
         // PCM data, writes the WAV header in-place, emits OnStopRecording and releases the
@@ -369,7 +378,7 @@ class WavRecorderV2 @Inject constructor(
      * field is only cleared if it still points at this recorder. The rest of the shared state is
      * guarded the same way through [currentRun].
      */
-    private fun stopHardware(recorder: AudioRecord) {
+    private fun stopHardware(recorder: PcmReader) {
         try {
             recorder.stop()
         } catch (e: IllegalStateException) {

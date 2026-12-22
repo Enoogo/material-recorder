@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.app.tile.RecordingTileState
 import com.enoogo.materialrecorder.v2.app.RecordingShare
 import com.enoogo.materialrecorder.app.DownloadService
 import com.enoogo.materialrecorder.audio.player.PlayerContractNew
@@ -198,7 +199,7 @@ internal class RecordsViewModel @Inject constructor(
                 deletedRecordsCount = deletedRecordsCount,
                 // Only show the playback panel when there is a real active record to display.
                 showRecordPlaybackPanel = showPlayPanel && activeRecord != null,
-                isRecording = audioRecorderDelegate.provideAudioRecorder().isRecording,
+                isRecording = RecordingTileState.status.value.active || audioRecorderDelegate.provideAudioRecorder().isRecording,
                 recordedRecordId = prefs.recordedRecordId,
                 showLostRecordsDialog = lostRecords.isNotEmpty(),
                 lostRecords = lostRecords,

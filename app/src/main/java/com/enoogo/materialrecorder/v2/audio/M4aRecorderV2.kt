@@ -72,7 +72,12 @@ class M4aRecorderV2 @Inject constructor(
     private fun relay(recorder: RecorderV2) {
         coroutineScope.launch {
             recorder.subscribeRecorderEvents().collect { event ->
-                if (active === recorder) _event.emit(event)
+                if (active === recorder) {
+                    // No startup fallback is needed once the first packet exists.
+                    // Do not retain a previous PCM queue in this singleton.
+                    if (event is RecorderEvent.OnStartRecording) lastParams = null
+                    _event.emit(event)
+                }
             }
         }
     }
@@ -101,6 +106,7 @@ class M4aRecorderV2 @Inject constructor(
             // The request itself is not satisfiable - the microphone is busy, the file is
             // unusable - so MediaRecorder would fail the same way. Report it.
             is AacCodecRecorderV2.StartResult.Rejected -> {
+                lastParams = null
                 emitEvent(RecorderEvent.OnError(result.exception))
                 false
             }
@@ -112,12 +118,12 @@ class M4aRecorderV2 @Inject constructor(
     }
 
     /**
-     * Falls back to the `MediaRecorder` backend, unless the recording captures system playback -
-     * `MediaRecorder` has no playback-capture equivalent, so falling back there would record the
-     * microphone instead of what the user asked for. In that case the failure is surfaced.
+     * Only a direct microphone recording can fall back to the AAC MediaRecorder backend.
+     * It cannot consume buffered PCM, capture playback or create an AMR track.
      */
     private fun startWithMediaRecorder(params: StartParams): Boolean {
-        if (params.audioInput !is AudioInput.Mic) {
+        lastParams = null
+        if (params.audioInput !is AudioInput.Mic || params.outputFile.extension == "3gp") {
             Timber.e("No MediaRecorder fallback for ${params.audioInput}; reporting the failure")
             emitEvent(RecorderEvent.OnError(RecorderInitException()))
             return false

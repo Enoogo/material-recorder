@@ -54,7 +54,7 @@ class WaveformViewsTest {
         for (mode in WaveformMode.entries) {
             assertFalse(mode.refine(3_600_000, compact = true))
             assertEquals(mode == WaveformMode.DETAILED, mode.refine(3_600_000, false))
-            assertEquals(mode != WaveformMode.SINGLE, mode.refine(25, false))
+            assertTrue(mode.refine(25, false))
         }
     }
 }

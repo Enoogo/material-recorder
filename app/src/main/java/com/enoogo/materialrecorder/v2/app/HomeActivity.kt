@@ -27,6 +27,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -90,12 +91,15 @@ class HomeActivity: ComponentActivity() {
     fun RecorderApp(
         coroutineScope: CoroutineScope
     ) {
-        RecorderNavigationGraph(
-            coroutineScope,
-            viewModel,
-            isFirstRun = prefs.isFirstRun,
-            onCheckNotificationPermission = { checkNotificationPermission() }
-        )
+        val autoSelect by prefs.autoSelectOnTapFlow.collectAsState()
+        CompositionLocalProvider(LocalAutoSelectOnTap provides autoSelect) {
+            RecorderNavigationGraph(
+                coroutineScope,
+                viewModel,
+                isFirstRun = prefs.isFirstRun,
+                onCheckNotificationPermission = { checkNotificationPermission() }
+            )
+        }
     }
 
     override fun onResume() {

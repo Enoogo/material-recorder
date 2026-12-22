@@ -32,6 +32,12 @@ class RecordingDefaultsTest {
             assertEquals(mode, PrefsV2Impl(app).waveformMode)
         }
         assertEquals(WaveformMode.CLASSIC, WaveformMode.fromKey("unknown"))
+        assertEquals(WaveformMode.CLASSIC, WaveformMode.fromKey("single"))
+        assertTrue(prefs.autoSelectOnTap)
+        assertEquals(1, prefs.preRecordMinutes)
+        prefs.autoSelectOnTap = false
+        prefs.preRecordMinutes = 3
+        assertFalse(prefs.autoSelectOnTapFlow.value)
         assertFalse(prefs.autoStopEnabled)
         prefs.autoStopEnabled = true
         prefs.autoStopMinutes = 137
@@ -45,6 +51,10 @@ class RecordingDefaultsTest {
         prefs.autoDescription = false
         prefs.saveDescriptionToFile = false
         val reloaded = PrefsV2Impl(app)
+        assertFalse(reloaded.autoSelectOnTap)
+        assertEquals(3, reloaded.preRecordMinutes)
+        reloaded.preRecordMinutes = -1
+        assertEquals(1, reloaded.preRecordMinutes)
         assertTrue(reloaded.autoStopEnabled)
         assertEquals(137, reloaded.autoStopMinutes)
         reloaded.autoStopEnabled = false

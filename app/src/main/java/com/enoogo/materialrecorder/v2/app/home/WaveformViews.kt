@@ -8,7 +8,7 @@ import com.enoogo.materialrecorder.v2.audio.WaveformSamples
 import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 
 internal fun WaveformMode.refine(span: Long, compact: Boolean) =
-    this != WaveformMode.SINGLE && (span <= 60_000 || this == WaveformMode.DETAILED && !compact)
+    span <= 60_000 || this == WaveformMode.DETAILED && !compact
 
 /** Keep enough PCM on both sides to survive the first frames of a pinch out.
  * Snap to a power of two so a stream of pointer events rarely needs another read. */
@@ -31,14 +31,13 @@ internal class WaveformViews(private val duration: Long) {
     val hasOverview get() = overview != null
 
     fun contains(region: SampleRegion) =
-        overview?.let { it.region == region && !it.partialPoints } == true ||
-            recent.any { it.region == region && !it.partialPoints }
+        overview?.region == region || recent.any { it.region == region }
 
     fun publish(data: WaveformSamples) {
         val region = data.region
         if (region.startMs == 0L && region.endMs == duration) {
             val previous = overview
-            if (previous == null || region.columns >= previous.region.columns || data.single) overview = data
+            if (previous == null || region.columns >= previous.region.columns) overview = data
         } else {
             val rest = recent.filter { it.region != region }
             recent = listOf(data) + rest.take(7)
@@ -49,14 +48,13 @@ internal class WaveformViews(private val duration: Long) {
         var best = overview
         surround?.let {
             if (it.region.startMs <= window.start && it.region.endMs >= window.end &&
-                it.framesPerBin < (overview?.framesPerBin ?: Double.MAX_VALUE)) best = it
+                it.stride < (overview?.stride ?: Int.MAX_VALUE)) best = it
         }
         for (data in recent) {
             if (data.region.startMs > window.start || data.region.endMs < window.end) continue
-            if (data.single && data.region.startMs == window.start && data.region.endMs == window.end) return data
             val prior = best
-            if (prior == null || data.framesPerBin < prior.framesPerBin ||
-                data.framesPerBin == prior.framesPerBin &&
+            if (prior == null || data.stride < prior.stride ||
+                data.stride == prior.stride &&
                 data.region.endMs - data.region.startMs < prior.region.endMs - prior.region.startMs) {
                 best = data
             }
@@ -65,9 +63,9 @@ internal class WaveformViews(private val duration: Long) {
     }
 
     fun detail(window: PlaybackWindow, base: WaveformSamples, width: Int): WaveformSamples? {
-        if (base.single || base.stride == 1 || base.stride * width.toDouble() <= window.span * base.rate / 1000.0)
+        if (base.stride == 1 || base.stride * width.toDouble() <= window.span * base.rate / 1000.0)
             return null
-        return recent.filter { it.framesPerBin < base.framesPerBin &&
+        return recent.filter { it.stride < base.stride &&
             it.region.startMs < window.end && it.region.endMs > window.start }
             .maxByOrNull { minOf(it.region.endMs, window.end) - maxOf(it.region.startMs, window.start) }
     }

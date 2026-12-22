@@ -72,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.flowWithLifecycle
 import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.app.tile.RecordingTileState
 import com.enoogo.materialrecorder.util.TimeUtils
 import com.enoogo.materialrecorder.v2.app.ComposableLifecycle
 import com.enoogo.materialrecorder.v2.audio.WaveformSamples
@@ -161,7 +162,7 @@ internal fun HomeScreen(
     // is system audio. RECORD_AUDIO is required for playback capture too, so it is checked first
     // either way.
     val startRecording: () -> Unit = {
-        if (uiState.isSystemAudioRecordingSelected) {
+        if (uiState.isSystemAudioRecordingSelected && !RecordingTileState.status.value.buffering) {
             val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                 as? MediaProjectionManager
             if (manager != null) {

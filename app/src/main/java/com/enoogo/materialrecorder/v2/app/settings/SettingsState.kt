@@ -45,6 +45,8 @@ data class SettingsState(
     val appName: String,
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
+    val autoSelectOnTap: Boolean = true,
+    val preRecordMinutes: Int = 1,
     val waveformMode: WaveformMode = WaveformMode.CLASSIC,
     val autoStopEnabled: Boolean = false,
     val autoStopMinutes: Int = 60,

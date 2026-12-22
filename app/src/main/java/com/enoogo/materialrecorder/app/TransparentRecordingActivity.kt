@@ -29,6 +29,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.enoogo.materialrecorder.ARApplication
 import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.app.tile.RecordingTileState
 import com.enoogo.materialrecorder.data.FileRepository
 import com.enoogo.materialrecorder.data.Prefs
 import com.enoogo.materialrecorder.exception.CantCreateFileException
@@ -95,7 +96,7 @@ class TransparentRecordingActivity : Activity() {
 
     /** Whether the next V2 recording captures system audio and therefore needs consent. */
     private fun needsSystemAudioConsent(): Boolean {
-        if (!prefs.isAppV2) return false
+        if (!prefs.isAppV2 || RecordingTileState.status.value.buffering) return false
         return try {
             val entryPoint = EntryPointAccessors.fromApplication(
                 applicationContext, RecordingSettingsEntryPoint::class.java

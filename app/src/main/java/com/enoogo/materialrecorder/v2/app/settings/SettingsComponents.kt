@@ -16,6 +16,9 @@
 
 package com.enoogo.materialrecorder.v2.app.settings
 
+import com.enoogo.materialrecorder.v2.app.EditableText
+import com.enoogo.materialrecorder.v2.app.editable
+
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalUriHandler
@@ -579,7 +582,7 @@ fun AuthorNameEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf(currentName) }
+    val input = remember(currentName) { EditableText(currentName) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -602,11 +605,11 @@ fun AuthorNameEditDialog(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    value = input.value,
+                    onValueChange = input::update,
                     label = { Text(stringResource(id = R.string.records_author_name_hint)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().editable(input)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
@@ -619,7 +622,7 @@ fun AuthorNameEditDialog(
                     Spacer(modifier = Modifier.size(8.dp))
                     Button(
                         onClick = {
-                            onConfirm(text)
+                            onConfirm(input.text)
                         },
                     ) {
                         Text(stringResource(id = R.string.btn_save))

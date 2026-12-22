@@ -43,6 +43,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.enoogo.materialrecorder.app.tile.RecordingTileState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -82,6 +84,8 @@ internal fun SettingsScreen(
     onAction: (SettingsScreenAction) -> Unit,
 ) {
     val context = LocalContext.current
+    val status = RecordingTileState.status.collectAsState().value
+    val editable = !status.active && !status.buffering
 
     val openInfoDialog = remember { mutableStateOf(false) }
     val infoText = remember { mutableStateOf("") }
@@ -181,6 +185,12 @@ internal fun SettingsScreen(
                     {
                         onAction(SettingsScreenAction.SetShowRenamingDialog(it))
                     })
+                SettingsItemCheckBox(
+                    uiState.autoSelectOnTap,
+                    stringResource(R.string.auto_select_on_tap),
+                    R.drawable.ic_pencil,
+                    { onAction(SettingsScreenAction.SetAutoSelectOnTap(it)) }
+                )
                 RecordingLabels(uiState, onAction, showNameFormatConstructorScreen)
                 AuthorNameSettingRow(
                     currentAuthorName = uiState.recordAuthorName,
@@ -192,11 +202,11 @@ internal fun SettingsScreen(
                     onClick = {
                         onAction(SettingsScreenAction.ResetRecordingSettings)
                     },
-                    enabled = uiState.isRecordingSettingEditable,
+                    enabled = editable,
                 )
                 RecordSettingsPanel(
                     recordingSettings = uiState.recordingSettings,
-                    enabled = uiState.isRecordingSettingEditable,
+                    enabled = editable,
                     onAction = onAction,
                     onShowInfo = {
                         infoText.value = ""
@@ -217,15 +227,16 @@ internal fun SettingsScreen(
                         infoTextAnnotated.value = infoAudioSource
                         openInfoDialog.value = true
                     },
-                    enabled = uiState.isRecordingSettingEditable
+                    enabled = editable
                 )
                 Spacer(modifier = Modifier.size(8.dp))
                 MaxDurationSettingRow(
                     currentValue = uiState.maxRecordingDurationMinutes,
                     onAction = onAction,
-                    enabled = uiState.isRecordingSettingEditable,
+                    enabled = !status.active,
                 )
-                AutoStopSettings(uiState, onAction)
+                AutoStopSettings(uiState, onAction, enabled = !status.active)
+                PreRecordingSettings(uiState, status, onAction)
                 WaveformSettings(uiState.waveformMode, onAction)
                 Spacer(modifier = Modifier.size(8.dp))
                 InfoTextView(
@@ -272,7 +283,6 @@ internal fun WaveformSettings(selected: WaveformMode, onAction: (SettingsScreenA
             val (labelId, descriptionId) = when (mode) {
                 WaveformMode.CLASSIC -> R.string.waveform_classic to R.string.waveform_classic_info
                 WaveformMode.DETAILED -> R.string.waveform_detailed to R.string.waveform_detailed_info
-                WaveformMode.SINGLE -> R.string.waveform_single to R.string.waveform_single_info
             }
             val label = stringResource(labelId)
             val explain = remember { mutableStateOf(false) }
@@ -299,17 +309,21 @@ internal fun WaveformSettings(selected: WaveformMode, onAction: (SettingsScreenA
 }
 
 @Composable
-internal fun AutoStopSettings(state: SettingsState, onAction: (SettingsScreenAction) -> Unit) {
+internal fun AutoStopSettings(
+    state: SettingsState,
+    onAction: (SettingsScreenAction) -> Unit,
+    enabled: Boolean = state.isRecordingSettingEditable,
+) {
     SettingsItemCheckBox(
         state.autoStopEnabled, stringResource(R.string.auto_stop), R.drawable.ic_tile_stop,
         { onAction(SettingsScreenAction.SetAutoStop(it)) },
-        enabled = state.isRecordingSettingEditable
+        enabled = enabled
     )
     if (state.autoStopEnabled) {
         MaxDurationSettingRow(
             currentValue = state.autoStopMinutes,
             onAction = onAction,
-            enabled = state.isRecordingSettingEditable,
+            enabled = enabled,
             autoStop = true,
         )
     }

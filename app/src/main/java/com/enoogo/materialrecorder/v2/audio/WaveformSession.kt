@@ -29,7 +29,7 @@ internal class WaveformSession(
     }
     private val lock = Mutex()
     private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
-    fun canPrefetch() = mode != WaveformMode.SINGLE && try {
+    fun canPrefetch() = try {
         wav != null
     } catch (_: SecurityException) {
         false
@@ -39,7 +39,7 @@ internal class WaveformSession(
 
     /** Only the indexed reader can reuse these probes when filling in the next level. */
     fun intermediate(region: SampleRegion): SampleRegion? =
-        if (aac != null && mode != WaveformMode.SINGLE && region.columns > 512 &&
+        if (aac != null && region.columns > 512 &&
             region.endMs - region.startMs > LONG_PREVIEW_MS) region.copy(columns = 128) else null
     private data class Entry(
         val data: WaveformSamples, val exact: Boolean,
@@ -66,15 +66,6 @@ internal class WaveformSession(
         val first = lock.withLock {
             cache[region]?.let { return it.data }
             val span = region.endMs - region.startMs
-            if (mode == WaveformMode.SINGLE) {
-                if (wav == null && span > 10_000 && region.columns > 64) {
-                    val points = decode(region, span * 1000 / region.columns, null, overview = true) { _, _ -> }
-                    check(points.hasData()) { "No points in overview" }
-                    remember(region, points, exact = false)
-                    return points
-                }
-                return@withLock region
-            }
             val expensive = wav?.let { span * it.rate > region.columns * 256_000L }
                 ?: (span > 10_000)
             if (expensive && region.columns > SampleRegion.OVERVIEW_COLUMNS) {
@@ -86,22 +77,9 @@ internal class WaveformSession(
 
     suspend fun load(region: SampleRegion, precise: Boolean): WaveformSamples = lock.withLock {
         val previous = cache[region]
-        if (previous != null && (previous.exact || !precise && !previous.data.partialPoints)) return previous.data
+        if (previous != null && (previous.exact || !precise)) return previous.data
 
         val source = wav
-        if (mode == WaveformMode.SINGLE) {
-            val points = if (source != null) {
-                WaveformSamples(region, source.rate, source.channels, single = true).also {
-                    RandomAccessFile(path, "r").use { file -> source.points(file, it) }
-                }
-            } else {
-                val stepUs = (region.endMs - region.startMs) * 1000 / region.columns
-                decode(region, if (stepUs >= 80_000) stepUs else 0, previous) { _, _ -> }
-            }
-            check(points.hasData()) { "No sample points in requested interval" }
-            remember(region, points, exact = true)
-            return points
-        }
         val preview = previous?.data
         var lastCheckpoint = System.nanoTime()
         fun checkpoint(data: WaveformSamples, frame: Long) {
@@ -170,15 +148,13 @@ internal class WaveformSession(
     }
 
     private suspend fun decode(
-        region: SampleRegion, stepUs: Long, previous: Entry?, overview: Boolean = false,
+        region: SampleRegion, stepUs: Long, previous: Entry?,
         progress: (WaveformSamples, Long) -> Unit,
     ): WaveformSamples {
-        val schedule = if (mode == WaveformMode.SINGLE) PointSchedule(region.columns, overview, previous?.data) else null
         if (!usePlatform && (path.endsWith(".m4a", true) || path.endsWith(".mp4", true))) {
             try {
                 val reader = aac ?: AacWaveformDecoder.open(path, stats).also { aac = it }
-                return reader.render(region, stepUs, schedule, overview,
-                    if (schedule != null) previous?.data else previous?.partial, previous?.completed ?: 0, progress)
+                return reader.render(region, stepUs, previous?.partial, previous?.completed ?: 0, progress)
             } catch (cancel: CancellationException) {
                 // A canceled queue may have an outstanding slot or unconsumed output.
                 // Drop it before servicing the next viewport.
@@ -201,11 +177,7 @@ internal class WaveformSession(
                 val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 if (samples?.rate != rate || samples?.channels != channels) {
-                    val out = WaveformSamples(region, rate, channels, single = schedule != null, partialPoints = overview)
-                    if (schedule != null && previous != null && previous.data.rate == rate &&
-                        previous.data.channels == channels) {
-                        out.copyBins(previous.data, 0, 0, out.bins)
-                    }
+                    val out = WaveformSamples(region, rate, channels)
                     if (previous?.partial != null && previous.completed > 0 &&
                         previous.data.rate == rate && previous.data.channels == channels) {
                         out.copyBins(previous.partial, 0, 0, previous.completed)
@@ -219,7 +191,7 @@ internal class WaveformSession(
                 target.append(data, timeUs)
                 if (stepUs == 0L) progress(target, timeUs * target.rate / 1_000_000)
             }
-        }, stepUs, points = schedule, stats = stats)
+        }, stepUs, stats = stats)
         return checkNotNull(samples)
     }
 }

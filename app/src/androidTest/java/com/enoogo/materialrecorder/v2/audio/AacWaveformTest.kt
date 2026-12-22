@@ -129,7 +129,7 @@ class AacWaveformTest {
                     assertEquals(2, samples.channels)
                     for (bin in 0 until samples.bins) for (channel in 0..1) {
                         val first = samples.frame(bin).toInt()
-                        val end = if (samples.single) first + 1 else samples.frame(bin + 1).toInt()
+                        val end = samples.frame(bin + 1).toInt()
                         var lo = Short.MAX_VALUE
                         var hi = Short.MIN_VALUE
                         for (frame in first until end) {
@@ -200,26 +200,6 @@ class AacWaveformTest {
         } finally {
             session.close()
             target.delete()
-        }
-    }
-
-    @Test fun singlePointPanningReusesPacketsAndBoundsMemory() = runBlocking<Unit> {
-        val file = File(dir, "3600.m4a")
-        assumeTrue(file.isFile)
-        val stats = WaveformStats()
-        val reader = WaveformSession(file.path, WaveformMode.SINGLE, stats)
-        try {
-            val left = SampleRegion(0, 1_080_000, 1080)
-            val first = reader.load(left, false)
-            val queued = stats.queued
-            val right = reader.load(SampleRegion(1000, 1_081_000, 1080), false)
-            assertTrue(stats.queued - queued <= 2)
-            for (i in 1 until first.bins) assertEquals(first.low[0][i], right.low[0][i - 1])
-            reader.load(SampleRegion(1_100_000, 2_180_000, 1080), false)
-            assertTrue(stats.peakBytes in 1..4 * 1024 * 1024)
-            Log.i("WaveCheck", "pointPanExtra=${stats.queued - 2 * queued} $stats")
-        } finally {
-            reader.close()
         }
     }
 

@@ -1,6 +1,5 @@
 package com.enoogo.materialrecorder.v2.audio
 
-import com.enoogo.materialrecorder.v2.data.model.WaveformMode
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -93,41 +92,6 @@ class WaveformSessionTest {
         for (i in 0 until samples.bins) {
             assertEquals(-minOf(i, 120) * 100, samples.low[0][i].toInt())
             assertEquals(minOf(i, 120) * 100, samples.high[0][i].toInt())
-        }
-    }
-
-    @Test fun singlePointUsesTheActualFrameOfEveryPixelOnce() = runBlocking {
-        val rate = 44100
-        val pcm = ByteBuffer.allocate(rate * 4).order(ByteOrder.LITTLE_ENDIAN)
-        repeat(rate) { pcm.putShort(it.toShort()).putShort((-it).toShort()) }
-        val wav = folder.newFile("ramp.wav")
-        wav.writeBytes(createWavHeader(rate * 4L, rate * 4L + 36, rate, 2, rate * 4L) + pcm.array())
-        val session = WaveformSession(wav.path, WaveformMode.SINGLE)
-        for (region in listOf(SampleRegion(0, 1000, 997), SampleRegion(73, 204, 713), SampleRegion(501, 502, 824))) {
-            val points = session.initial(region)
-            val start = (region.startMs * rate + 999) / 1000
-            val frames = (region.endMs * rate + 999) / 1000 - start
-            assertEquals(minOf(frames.toInt(), region.columns), points.bins)
-            for (i in 0 until points.bins) {
-                val frame = start + i * frames / points.bins
-                assertEquals(frame.toShort(), points.low[0][i])
-                assertEquals((-frame).toShort(), points.high[1][i])
-                assertEquals(points.low[0][i], points.high[0][i])
-            }
-            assertSame(points, session.load(region, true))
-        }
-    }
-
-    @Test fun codecPointsRespectPacketOffsetsAndFrameRounding() {
-        val points = WaveformSamples(SampleRegion(23, 173, 111), 48000, 1, single = true)
-        for (n in 0..8) {
-            val buffer = ByteBuffer.allocate(2048).order(ByteOrder.LITTLE_ENDIAN)
-            repeat(1024) { buffer.putShort((n * 1024 + it).toShort()) }
-            points.append(buffer.apply { flip() }, n * 1024_000_000L / 48000)
-        }
-        repeat(points.bins) {
-            assertEquals(points.frame(it).toShort(), points.low[0][it])
-            assertEquals(points.low[0][it], points.high[0][it])
         }
     }
 

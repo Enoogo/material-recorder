@@ -33,13 +33,12 @@ class WaveformBenchmark {
             log.appendText(line + "\n")
         }
         val seconds = args.getString("durations", "60,600,3600,7200").split(",").map { it.toLong() }
-        for (phase in args.getString("phases", "browse,single,exact").split(",")) {
+        for (phase in args.getString("phases", "browse,exact").split(",")) {
             for (sec in seconds) for (ext in listOf("wav", "m4a")) {
                 val file = File(root, "$sec.$ext")
                 check(file.isFile)
                 val stats = WaveformStats(platformOnly = args.getString("platform") == "true")
                 val mode = when (phase) {
-                    "single" -> WaveformMode.SINGLE
                     "exact" -> WaveformMode.DETAILED
                     else -> WaveformMode.CLASSIC
                 }
@@ -64,7 +63,6 @@ class WaveformBenchmark {
                     val ready = now() - start
                     fun filled(data: WaveformSamples) = data.low[0].indices.count { data.low[0][it] <= data.high[0][it] }
                     result(phase, "firstUs=$first midUs=$mid midBins=${middle?.bins ?: 0} fineUs=$ready filled=${filled(initial)}/${initial.bins},${filled(fine)}/${fine.bins}")
-                    if (phase == "single") continue
                     val center = sec * 500
                     val zoom = now()
                     val deep = session.load(SampleRegion(center, center + 1, 1080), false)

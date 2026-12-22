@@ -52,7 +52,7 @@ private fun MediaExtractor.timedSeek(stats: WaveformStats?, time: Long, mode: In
 
 internal suspend fun readPcm(
     path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0,
-    points: PointSchedule? = null, stats: WaveformStats? = null,
+    stats: WaveformStats? = null,
 ) {
     require(range.first >= 0 && range.last > range.first)
     val started = if (stats != null) System.nanoTime() else 0L
@@ -66,7 +66,7 @@ internal suspend fun readPcm(
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
-        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs, points, stats) else null
+        val sampler = if (previewStepUs > 0) PacketSampler(range.first * 1000, range.last * 1000, previewStepUs, stats) else null
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
             extractor.timedSeek(stats, range.first * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             pcm.configure(format)
@@ -113,7 +113,7 @@ internal suspend fun readPcm(
 /** Keep adjacent packets for codec overlap, seeking only between preview bursts.
  * Exact reads and clip exports always use an uninterrupted stream. */
 private class PacketSampler(
-    private val startUs: Long, private val endUs: Long, private val stepUs: Long, private val points: PointSchedule?,
+    private val startUs: Long, private val endUs: Long, private val stepUs: Long,
     private val stats: WaveformStats?,
 ) {
     private var packets = 0
@@ -121,30 +121,6 @@ private class PacketSampler(
 
     /** A monotonic budget also bounds work on extractors that round a seek backwards at EOF. */
     fun advanceToBurst(source: MediaExtractor, delayUs: Long): Boolean {
-        if (points != null) {
-            // The next packet starts at sampleTime. Skip only columns whose frame has
-            // already been decoded. Keep one packet of overlap for AAC/AMR priming.
-            val time = source.sampleTime - delayUs
-            while (burst < points.columns) {
-                if (!points.wants(burst.toInt())) {
-                    burst++
-                    continue
-                }
-                val target = startUs + (endUs - startUs) * burst / points.columns
-                if (target + 1_000 >= time) {
-                    if (target - time > 60_000) {
-                        source.timedSeek(stats, target + delayUs - 24_000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                        if (source.sampleTrackIndex < 0 || source.sampleTime - delayUs <= time) {
-                            source.timedSeek(stats, time + delayUs, MediaExtractor.SEEK_TO_NEXT_SYNC)
-                            if (source.sampleTime - delayUs < time) return false
-                        }
-                    }
-                    return true
-                }
-                burst++
-            }
-            return false
-        }
         if (++packets < 3) return true
         packets = 0
         val time = source.sampleTime

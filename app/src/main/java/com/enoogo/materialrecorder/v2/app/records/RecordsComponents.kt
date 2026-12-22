@@ -16,6 +16,9 @@
 
 package com.enoogo.materialrecorder.v2.app.records
 
+import com.enoogo.materialrecorder.v2.app.EditableText
+import com.enoogo.materialrecorder.v2.app.editable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -52,10 +55,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -305,21 +307,22 @@ fun RecordsSearchTopBar(
     onQueryChange: (String) -> Unit,
     onCloseSearch: () -> Unit,
 ) {
-    val focusRequester = remember { FocusRequester() }
+    val input = remember { EditableText(query) }
     val keyboardController = LocalSoftwareKeyboardController.current
-
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    LaunchedEffect(query) {
+        if (query != input.text) input.update(TextFieldValue(query))
     }
 
     TopAppBar(
         title = {
             TextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
+                value = input.value,
+                onValueChange = {
+                    val changed = it.text != input.text
+                    input.update(it)
+                    if (changed) onQueryChange(it.text)
+                },
+                modifier = Modifier.fillMaxWidth().editable(input, autoFocus = true),
                 placeholder = {
                     Text(
                         text = stringResource(id = R.string.search_records_hint),

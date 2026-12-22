@@ -149,6 +149,8 @@ internal class SettingsViewModel @Inject constructor(
             appName = context.getString(R.string.app_name),
             appVersion = context.getString(R.string.version, AndroidUtils.getAppVersion(context)),
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
+            autoSelectOnTap = prefs.autoSelectOnTap,
+            preRecordMinutes = prefs.preRecordMinutes,
             waveformMode = prefs.waveformMode,
             autoStopEnabled = prefs.autoStopEnabled,
             autoStopMinutes = prefs.autoStopMinutes,
@@ -444,6 +446,14 @@ internal class SettingsViewModel @Inject constructor(
             is SettingsScreenAction.SelectChannelCount -> selectChannelCount(action.value)
             is SettingsScreenAction.SetMaxRecordingDuration -> setMaxRecordingDuration(action.durationMinutes)
             is SettingsScreenAction.SetAudioSource -> setAudioSource(action.audioSource)
+            is SettingsScreenAction.SetAutoSelectOnTap -> {
+                prefs.autoSelectOnTap = action.enabled
+                _state.value = _state.value.copy(autoSelectOnTap = action.enabled)
+            }
+            is SettingsScreenAction.SetPreRecordMinutes -> {
+                prefs.preRecordMinutes = action.minutes
+                _state.value = _state.value.copy(preRecordMinutes = prefs.preRecordMinutes)
+            }
             is SettingsScreenAction.SetWaveformMode -> {
                 prefs.waveformMode = action.mode
                 _state.value = _state.value.copy(waveformMode = action.mode)
@@ -534,6 +544,8 @@ internal sealed class SettingsScreenAction {
     data class SelectSampleRate(val value: SampleRate) : SettingsScreenAction()
     data class SelectBitrate(val value: BitRate) : SettingsScreenAction()
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
+    data class SetAutoSelectOnTap(val enabled: Boolean) : SettingsScreenAction()
+    data class SetPreRecordMinutes(val minutes: Int) : SettingsScreenAction()
     data class SetWaveformMode(val mode: WaveformMode) : SettingsScreenAction()
     data class SetAutoStop(val enabled: Boolean) : SettingsScreenAction()
     data class SetAutoStopMinutes(val minutes: Int) : SettingsScreenAction()

@@ -58,30 +58,6 @@ internal class WavPcm private constructor(
         shorts.get(dst, 0, count * channels)
     }
 
-    /** Group nearby requests into one physical read. Only the requested PCM values are used. */
-    suspend fun points(file: RandomAccessFile, out: WaveformSamples) {
-        val context = currentCoroutineContext()
-        var i = 0
-        while (i < out.bins) {
-            context.ensureActive()
-            val first = out.frame(i)
-            if (first >= frames) break
-            var next = i + 1
-            val limit = minOf(frames, first + pageFrames)
-            while (next < out.bins && out.frame(next) < limit) next++
-            read(file, first, (out.frame(next - 1) - first + 1).toInt(), scratch)
-            while (i < next) {
-                val base = (out.frame(i) - first).toInt() * channels
-                for (channel in 0 until channels) {
-                    val value = scratch[base + channel]
-                    out.low[channel][i] = value
-                    out.high[channel][i] = value
-                }
-                i++
-            }
-        }
-    }
-
     /** One contiguous burst per coarse bin, two independent bursts for the finer preview. */
     suspend fun preview(file: RandomAccessFile, out: WaveformSamples, classic: Boolean) {
         val context = currentCoroutineContext()

@@ -40,8 +40,8 @@ internal class PlaybackTrace {
         pointRadius = 0f
         if (width == 0 || window.span <= 0 || window.end <= data.region.startMs ||
             window.start >= data.region.endMs) return
-        val start = (window.start * data.rate / 1000.0 - data.firstFrame) / data.framesPerBin
-        val span = window.span * data.rate / 1000.0 / data.framesPerBin
+        val start = (window.start * data.rate / 1000.0 - data.firstFrame) / data.stride
+        val span = window.span * data.rate / 1000.0 / data.stride
         val dx = width / span
         val channelHeight = (height - 2 * pad) / data.channels
         val scale = channelHeight * .47f / 32768f
@@ -57,38 +57,23 @@ internal class PlaybackTrace {
                 // Preserve order even when two or three frames share a pixel. One path per
                 // image avoids thousands of separate draw calls for the individual segments.
                 var connected = false
-                if (dx >= 3 && data.framesPerBin == 1.0) pointRadius = minOf(2.25f * density, dx.toFloat() * .23f)
-                var from = maxOf(0, floor(start).toInt()).coerceAtMost(data.bins - 1)
-                var last = minOf(ceil(start + span).toInt(), data.bins - 1)
-                var lastX = 0f
-                var lastY = 0f
-                // Compressed packets can be rounded to adjacent frame times. Connect
-                // the surrounding real points, without substituting zero-valued audio.
-                if (data.single) {
-                    while (from > 0 && low[from] > high[from]) from--
-                    while (last < data.bins - 1 && low[last] > high[last]) last++
-                }
+                if (dx >= 3 && data.stride == 1) pointRadius = minOf(2.25f * density, dx.toFloat() * .23f)
+                val from = maxOf(0, floor(start).toInt()).coerceAtMost(data.bins - 1)
+                val last = minOf(ceil(start + span).toInt(), data.bins - 1)
                 for (i in from..last) {
                     if (low[i] > high[i]) {
-                        if (!data.single) connected = false
+                        connected = false
                         continue
                     }
                     val x = ((i - start) * dx).toFloat()
                     val y = center - low[i] * scale
-                    if (!connected && data.single && x > 0f) {
-                        path.moveTo(0f, y)
-                        connected = true
-                    }
                     if (connected) path.lineTo(x, y) else path.moveTo(x, y)
                     connected = true
-                    lastX = x
-                    lastY = y
                     if (pointRadius > 0 && x >= 0f && x < width) {
                         lines[count++] = x
                         lines[count++] = y
                     }
                 }
-                if (data.single && connected && lastX < width) path.lineTo(width.toFloat(), lastY)
             } else {
                 var previousLow = Short.MIN_VALUE
                 var previousHigh = Short.MAX_VALUE
@@ -143,7 +128,7 @@ internal class PlaybackTrace {
         // With only a handful of overview bins in view even interpolation can
         // paint a solid block. Fade out that layer, leaving the finer cache and
         // centre line intact until the surrounding PCM arrives.
-        val visibleBins = window.span * data.rate / (1000.0 * data.framesPerBin)
+        val visibleBins = window.span * data.rate / (1000.0 * data.stride)
         val opacity = if (polyline) 1f else
             ((visibleBins - 4) / maxOf(1.0, size.width / 20.0 - 4)).toFloat().coerceIn(0f, 1f)
         if (opacity == 0f) return@with

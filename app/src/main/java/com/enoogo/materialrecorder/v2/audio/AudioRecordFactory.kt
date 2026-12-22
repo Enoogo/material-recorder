@@ -48,6 +48,7 @@ internal object AudioRecordFactory {
         bufferSize: Int,
     ): AudioRecord {
         return when (input) {
+            is PreCapture -> error("Pre-capture already owns the hardware")
             is AudioInput.Mic -> AudioRecord(
                 input.audioSource, sampleRate, channelConfig, audioEncoding, bufferSize
             )

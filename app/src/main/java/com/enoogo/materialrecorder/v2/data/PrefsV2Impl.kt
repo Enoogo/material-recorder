@@ -314,6 +314,19 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
             }
         }
 
+    private val autoSelect = MutableStateFlow(sharedPreferences.getBoolean("auto_select_on_tap", true))
+    override val autoSelectOnTapFlow = autoSelect.asStateFlow()
+    override var autoSelectOnTap: Boolean
+        get() = autoSelect.value
+        set(value) {
+            sharedPreferences.edit { putBoolean("auto_select_on_tap", value) }
+            autoSelect.value = value
+        }
+
+    override var preRecordMinutes: Int
+        get() = sharedPreferences.getInt("pre_record_minutes", 1).coerceIn(1, 5)
+        set(value) { sharedPreferences.edit { putInt("pre_record_minutes", value.coerceIn(1, 5)) } }
+
     override var waveformMode: WaveformMode
         get() = WaveformMode.fromKey(sharedPreferences.getString("waveform_mode", null))
         set(value) { sharedPreferences.edit { putString("waveform_mode", value.key) } }
@@ -370,6 +383,7 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
     }
 
     override fun fullPreferenceReset() {
+        autoSelect.value = true
         sharedPreferences.edit {
             clear()
         }

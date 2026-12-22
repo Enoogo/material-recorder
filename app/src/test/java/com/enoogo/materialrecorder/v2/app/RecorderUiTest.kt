@@ -139,7 +139,7 @@ class RecorderUiTest {
         }
     }
 
-    @Test fun waveformModes() = render("waveform-modes", false, 416) {
+    @Test fun waveformModes() = render("waveform-modes", false, 304) {
         Surface(Modifier.fillMaxSize()) {
             androidx.compose.foundation.layout.Column { WaveformSettings(WaveformMode.CLASSIC) {} }
         }
@@ -172,14 +172,10 @@ class RecorderUiTest {
 
     @Test fun intermediateTraceIsConnected() {
         // Exercise both sides of the polyline/envelope boundary on an 824 px canvas.
-        for (single in listOf(false, true)) for (ms in listOf(21L, 40L, 62L, 84L)) {
-            val samples = WaveformSamples(SampleRegion(0, ms, 824), 48000, 1, single)
+        for (ms in listOf(21L, 40L, 62L, 84L)) {
+            val samples = WaveformSamples(SampleRegion(0, ms, 824), 48000, 1)
             val pcm = ShortArray((48 * ms).toInt()) { (24000 * sin(2 * PI * it / 88)).toInt().toShort() }
-            if (single) {
-                val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-                bytes.asShortBuffer().put(pcm)
-                samples.append(bytes, 0)
-            } else samples.addFrames(pcm, 0, pcm.size)
+            samples.addFrames(pcm, 0, pcm.size)
             Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
                 val activity = controller.get()
                 activity.setContent {
@@ -190,7 +186,7 @@ class RecorderUiTest {
                         }
                     }
                 }
-                val image = capture(activity, if (single) "point-$ms" else "trace-$ms", 400)
+                val image = capture(activity, "trace-$ms", 400)
                 // A steep adjacent slope must touch the previous column, including on the
                 // envelope path. Ignore the horizontal grid line and the three grid ticks.
                 var gaps = 0
@@ -348,6 +344,22 @@ class RecorderUiTest {
             androidx.compose.foundation.layout.Column {
                 MaxDurationSettingRow(state.maxRecordingDurationMinutes, model::onAction)
                 AutoStopSettings(state, model::onAction)
+            }
+        }
+    }
+
+    @Test fun preRecording() = render("pre-recording", false, 442) { activity ->
+        val model = androidx.compose.runtime.remember {
+            SettingsViewModel(
+                PrefsV2Impl(activity), mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                Dispatchers.Unconfined, Dispatchers.Unconfined, activity
+            )
+        }
+        Surface(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Column {
+                PreRecordingSettings(model.state.value,
+                    com.enoogo.materialrecorder.app.tile.RecordingTileState.Status(preRecording = true), model::onAction)
             }
         }
     }

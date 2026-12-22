@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_select_on_tap">点击输入框之后自动全选</string>
+    <string name="pre_record">预录制</string>
+    <string name="pre_record_enable">开启预录制</string>
+    <string name="pre_record_window">预录制时长</string>
+    <string name="pre_record_minutes">最近 %1$d 分钟</string>
+    <string name="pre_record_hint">按当前设置持续录音，声音暂存在内存中。点磁贴保留最近的声音并续录，再点一次保存并恢复预录制。关闭后清空缓存。</string>
+    <string name="pre_record_live">预录制中 · 最近 %1$d 分钟</string>
+    <string name="pre_record_continue">继续录制</string>
+    <string name="pre_record_discard">关闭并清空</string>
+    <string name="pre_record_tile">正在预录制，点击保留最近的声音并继续录制</string>
+    <string name="pre_record_notification">声音仅暂存在内存中，点击继续录制后才会保存。</string>
+    <string name="pre_record_failed">预录制已停止，请检查录音权限和可用内存。</string>
+</resources>

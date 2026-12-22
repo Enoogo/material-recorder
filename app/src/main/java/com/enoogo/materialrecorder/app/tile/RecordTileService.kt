@@ -65,7 +65,7 @@ class RecordTileService : TileService() {
 		listenScope?.cancel()
 		listenScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).also { scope ->
 			scope.launch {
-				RecordingTileState.isActive.collect { updateTile() }
+				RecordingTileState.status.collect { updateTile() }
 			}
 		}
 	}
@@ -78,10 +78,11 @@ class RecordTileService : TileService() {
 
 	override fun onClick() {
 		super.onClick()
-		if (RecordingTileState.isActive.value) {
-			stopRecording()
-		} else {
-			startRecording()
+		val status = RecordingTileState.status.value
+		when {
+			status.active -> stopRecording()
+			status.buffering -> AudioRecordingService.continuePreRecording(this)
+			else -> startRecording()
 		}
 		updateTile()
 	}
@@ -115,19 +116,13 @@ class RecordTileService : TileService() {
 
 	private fun stopRecording() {
 		try {
-			if (isAppV2()) {
+			if (RecordingTileState.status.value.preRecording || isAppV2()) {
 				AudioRecordingService.stopService(applicationContext)
 			} else {
 				RecordingService.stopService(applicationContext)
 			}
 		} catch (e: Exception) {
-			// The service is gone (or the system refused the command), so there is nothing left
-			// to stop and the tile must not stay stuck on "stop".
 			Timber.e(e, "Unable to stop the recording from the tile")
-		} finally {
-			// Optimistic, so the tile flips instantly; the service confirms it right after the
-			// file has been finalized.
-			RecordingTileState.setActive(false)
 		}
 	}
 
@@ -140,25 +135,31 @@ class RecordTileService : TileService() {
 
 	private fun updateTile() {
 		val tile = qsTile ?: return
-		val active = RecordingTileState.isActive.value
-		tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-		tile.icon = Icon.createWithResource(
-			this,
-			if (active) R.drawable.ic_tile_stop else R.drawable.ic_tile_rec
-		)
-		// Tile.setLabel and Tile.setSubtitle only exist from Android 10 on; before that the
-		// label comes from the service's manifest declaration.
+		val status = RecordingTileState.status.value
+		tile.state = if (status.active || status.buffering) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+		tile.icon = Icon.createWithResource(this, when {
+			status.active -> R.drawable.ic_tile_stop
+			status.buffering -> R.drawable.ic_tile_pre_record
+			else -> R.drawable.ic_tile_rec
+		})
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			tile.label = getString(if (active) R.string.tile_label_stop else R.string.tile_label_record)
-			tile.subtitle = getString(
-				if (active) R.string.tile_subtitle_recording else R.string.tile_subtitle_idle
-			)
+			tile.label = getString(when {
+				status.active -> R.string.tile_label_stop
+				status.buffering -> R.string.pre_record_continue
+				else -> R.string.tile_label_record
+			})
+			tile.subtitle = getString(when {
+				status.active -> R.string.tile_subtitle_recording
+				status.buffering -> R.string.pre_record
+				else -> R.string.tile_subtitle_idle
+			})
 		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-			tile.stateDescription = getString(
-				if (active) R.string.tile_state_description_recording
-				else R.string.tile_state_description_idle
-			)
+			tile.stateDescription = getString(when {
+				status.active -> R.string.tile_state_description_recording
+				status.buffering -> R.string.pre_record_tile
+				else -> R.string.tile_state_description_idle
+			})
 		}
 		tile.updateTile()
 	}

@@ -1,0 +1,14 @@
+<resources>
+    <string name="auto_select_on_tap">Select all when tapping a text field</string>
+    <string name="pre_record">Pre-recording</string>
+    <string name="pre_record_enable">Enable pre-recording</string>
+    <string name="pre_record_window">Audio to keep</string>
+    <string name="pre_record_minutes">Last %1$d min</string>
+    <string name="pre_record_hint">Continuously captures audio into memory using your recording settings. Tap Record to keep recent audio and continue recording. After saving, pre-recording resumes. Turn it off to clear the buffer.</string>
+    <string name="pre_record_live">Pre-recording · Last %1$d min</string>
+    <string name="pre_record_continue">Keep and record</string>
+    <string name="pre_record_discard">Turn off and clear</string>
+    <string name="pre_record_tile">Pre-recording. Tap to keep recent audio and continue recording.</string>
+    <string name="pre_record_notification">Audio is held in memory until you choose to keep it.</string>
+    <string name="pre_record_failed">Pre-recording stopped. Check audio access and available memory.</string>
+</resources>

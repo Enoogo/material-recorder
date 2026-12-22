@@ -16,6 +16,9 @@
 
 package com.enoogo.materialrecorder.v2.app.nameformat
 
+import com.enoogo.materialrecorder.v2.app.EditableText
+import com.enoogo.materialrecorder.v2.app.editable
+
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -436,7 +439,7 @@ private fun TextTokenDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
+    val input = remember { EditableText("", MAX_NAME_FORMAT_TEXT_LENGTH) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -458,13 +461,11 @@ private fun TextTokenDialog(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = {
-                        if (it.length <= MAX_NAME_FORMAT_TEXT_LENGTH) text = it
-                    },
+                    value = input.value,
+                    onValueChange = input::update,
                     label = { Text(stringResource(R.string.name_format_text)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().editable(input),
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
@@ -476,8 +477,8 @@ private fun TextTokenDialog(
                     }
                     Spacer(modifier = Modifier.size(8.dp))
                     Button(
-                        onClick = { onConfirm(text) },
-                        enabled = text.isNotBlank(),
+                        onClick = { onConfirm(input.text) },
+                        enabled = input.text.isNotBlank(),
                     ) {
                         Text(stringResource(id = R.string.btn_ok))
                     }

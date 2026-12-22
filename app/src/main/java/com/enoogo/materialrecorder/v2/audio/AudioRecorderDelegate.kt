@@ -13,11 +13,12 @@ class AudioRecorderDelegate @Inject constructor(
     private val wavRecorder: WavRecorderV2,
 ) {
 
-    fun provideAudioRecorder(): RecorderV2 {
+    fun provideAudioRecorder(fromBuffer: Boolean = false): RecorderV2 {
         return when (prefs.settingRecordingFormat) {
             RecordingFormat.M4a -> m4aRecorder
             RecordingFormat.Wav -> wavRecorder
-            RecordingFormat.ThreeGp -> threeGpRecorder
+            // A promoted recording needs the PCM codec path, including for AMR.
+            RecordingFormat.ThreeGp -> if (fromBuffer) m4aRecorder else threeGpRecorder
         }
     }
 }

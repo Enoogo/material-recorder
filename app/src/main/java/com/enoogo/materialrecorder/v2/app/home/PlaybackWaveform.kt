@@ -73,7 +73,6 @@ internal fun PlaybackWaveform(
     val requested = remember(window, width, sessionKey, previewSamples) {
         when {
             state.recordPath.isBlank() || previewSamples != null || width <= 0 || window.span <= 0 -> null
-            mode == WaveformMode.SINGLE -> SampleRegion(window.start, window.end, width)
             else -> SampleRegion.forWindow(window.start, window.span, window.duration, width)
         }
     }
@@ -123,7 +122,7 @@ internal fun PlaybackWaveform(
                     // only read a small preview once the fingers pause.
                     if (moving) {
                         delay(90)
-                        if (mode == WaveformMode.SINGLE || compact || prefetch) return@collectLatest
+                        if (compact || prefetch) return@collectLatest
                     }
                     try {
                         suspend fun publish(read: suspend () -> WaveformSamples) {
@@ -131,7 +130,7 @@ internal fun PlaybackWaveform(
                             // A gesture may have advanced before snapshotFlow dispatched.
                             if (region == latest && moving == touching) views.publish(result)
                         }
-                        if (!prefetch && !views.contains(region) && (moving || mode == WaveformMode.SINGLE ||
+                        if (!prefetch && !views.contains(region) && (moving ||
                                 region != full && region.endMs - region.startMs > 10_000)) {
                             publish { reader.initial(region) }
                         }

@@ -116,7 +116,6 @@ class PlaybackClipTest {
             }
             val rows = listOf(
                 Triple(WaveformMode.DETAILED, R.string.waveform_detailed, R.string.waveform_detailed_info),
-                Triple(WaveformMode.SINGLE, R.string.waveform_single, R.string.waveform_single_info),
                 Triple(WaveformMode.CLASSIC, R.string.waveform_classic, R.string.waveform_classic_info),
             )
             for ((mode, label, help) in rows) {
@@ -239,19 +238,7 @@ class PlaybackClipTest {
             val filled = view.low[0].indices.count { view.low[0][it] <= view.high[0][it] }
             android.util.Log.i("WaveformTest", "${file.name} $mode first=${firstMs}ms preview=${elapsed}ms filled=$filled/${view.bins}")
             assertTrue("$mode $file has only $filled bins", filled >= view.bins * .99)
-            if (mode == WaveformMode.SINGLE) {
-                if (file.extension == "wav") assertSame(first, view) else {
-                    assertTrue(first.partialPoints)
-                    assertTrue(first.high[0].indices.count { first.low[0][it] <= first.high[0][it] } in 30..35)
-                    assertEquals(first.low[0].first(), first.high[0].first())
-                    assertEquals(first.low[0].last(), first.high[0].last())
-                    first.low[0].indices.filter { first.low[0][it] == first.high[0][it] }.forEach {
-                        assertEquals(first.low[0][it], view.low[0][it])
-                    }
-                }
-                assertEquals(1080, view.bins)
-                assertSame(view, session.load(region, true))
-            }
+            assertTrue(first.hasData())
             val detail = session.load(SampleRegion(1_789_053, 1_789_103, 1080), false)
             assertTrue(detail.hasData())
             assertSame(view, session.load(region, false))
@@ -269,12 +256,6 @@ class PlaybackClipTest {
                 val session = WaveformSession(input.path)
                 val overview = SampleRegion(0, duration, 640)
                 val preview = session.load(overview, false)
-                val single = WaveformSession(input.path, WaveformMode.SINGLE)
-                val points = single.load(SampleRegion(250, duration - 1000, 211), false)
-                single.close()
-                assertTrue("Missing $extension single points", points.low[0].indices.count {
-                    points.low[0][it] == points.high[0][it]
-                } >= 209)
                 val exact = session.load(overview, true)
                 val filled = (0 until preview.bins).count { preview.high[0][it] >= preview.low[0][it] }
                 assertTrue("$extension preview covers only $filled of ${preview.bins} bins", filled > preview.bins * .8)

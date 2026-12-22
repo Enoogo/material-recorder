@@ -151,16 +151,16 @@ internal class AacWaveformDecoder private constructor(
     private val bridge get() = (1 + readNs / packetNs.coerceAtLeast(1)).coerceIn(1, 8).toInt()
 
     suspend fun render(
-        region: SampleRegion, stepUs: Long, points: PointSchedule?, overview: Boolean,
+        region: SampleRegion, stepUs: Long,
         previous: WaveformSamples?, resume: Int, progress: (WaveformSamples, Long) -> Unit,
     ): WaveformSamples {
-        val out = WaveformSamples(region, rate, channels, single = points != null, partialPoints = overview)
-        if (previous != null) out.copyBins(previous, 0, 0, if (points != null) out.bins else resume)
+        val out = WaveformSamples(region, rate, channels)
+        if (previous != null) out.copyBins(previous, 0, 0, resume)
         val left = packet(out.frame(resume))
         val right = minOf(index.count, packet(out.endFrame - 1) + 1)
-        val sparsePeaks = points == null && stepUs > 0
+        val sparsePeaks = stepUs > 0
         val aligned = sparsePeaks && region.endMs - region.startMs > LONG_PREVIEW_MS
-        val local = !sparsePeaks && !overview && right - left <= capacity - 2
+        val local = !sparsePeaks && right - left <= capacity - 2
         val runs = ArrayList<Run>()
         val context = currentCoroutineContext()
         fun add(first: Int, end: Int, preroll: Int) {
@@ -174,11 +174,10 @@ internal class AacWaveformDecoder private constructor(
         }
         fun cached(id: Int): Boolean {
             val pcm = pages[id] ?: return false
-            out.addPacket(pcm, frame(id), points)
+            out.addPacket(pcm, frame(id))
             if (stats != null) stats.reusedFrames += FRAMES
             return true
         }
-        val scatteredPoints = points != null && (overview || right - left > out.bins * (bridge + 1))
         if (aligned) {
             // Preserve the small first-paint budget. Later passes add targets on
             // the same timeline, with bounded work even for multi-hour recordings.
@@ -208,14 +207,6 @@ internal class AacWaveformDecoder private constructor(
                 i++
                 target = region.startMs * 1000 + i * stepUs + sampleOffset(i, stepUs / 2)
             }
-        } else if (points != null && scatteredPoints) {
-            var last = -1
-            for (i in 0 until out.bins) {
-                if (!points.wants(i)) continue
-                val id = packet(out.frame(i))
-                if (id != last && id < right && !cached(id)) add(id, id + 1, 1)
-                last = id
-            }
         } else if (local) {
             // Only completed, continuously decoded AAC packets enter the PCM cache.
             // Decode a small, bounded margin to serve the next several drag positions.
@@ -243,11 +234,7 @@ internal class AacWaveformDecoder private constructor(
             add(left, right, rate / FRAMES / 4 + 1)
         }
         if (runs.isNotEmpty()) {
-            val dense = !sparsePeaks && !scatteredPoints
-            // A single-point session never supplies peaks. Retain the packets following
-            // preroll for adjacent point requests, never for an exact envelope.
-            pump(runs, out, points, (local && dense) || scatteredPoints,
-                if (dense && points == null) progress else null, aligned)
+            pump(runs, out, local, if (sparsePeaks) null else progress, aligned)
             // Measure a representative pass, then keep the density stable for
             // this file. A probe costs a read, a warm-up and a retained packet.
             if (aligned && previewBudget == null && runs.size >= 96) {
@@ -261,13 +248,13 @@ internal class AacWaveformDecoder private constructor(
 
     @Suppress("DEPRECATION")
     private suspend fun pump(
-        runs: List<Run>, out: WaveformSamples, points: PointSchedule?, save: Boolean,
+        runs: List<Run>, out: WaveformSamples, save: Boolean,
         progress: ((WaveformSamples, Long) -> Unit)?,
         aligned: Boolean,
     ) {
         val context = currentCoroutineContext()
         context.ensureActive()
-        val codec = codec(restart = runs.first().first == 0 && (save || points != null || progress != null))
+        val codec = codec(restart = runs.first().first == 0 && (save || progress != null))
         val info = MediaCodec.BufferInfo()
         // Reuse buffer arrays for long previews and full scans. Refresh them on
         // buffer changes and fall back to readPcm on unsupported codecs.
@@ -347,7 +334,7 @@ internal class AacWaveformDecoder private constructor(
                             val page = if (save) acquire(packetId) else scratch
                             data.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(page)
                             if (aligned) preview.add(packetId, page, out)
-                            else out.addPacket(page, frame(packetId), points)
+                            else out.addPacket(page, frame(packetId))
                             if (save) {
                                 pages[packetId] = page
                                 if (stats != null) stats.peakBytes = maxOf(stats.peakBytes, pages.size * blockBytes)

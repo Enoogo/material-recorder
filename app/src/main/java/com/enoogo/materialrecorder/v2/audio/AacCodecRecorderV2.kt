@@ -146,8 +146,14 @@ class AacCodecRecorderV2 @Inject constructor(
         data class PipelineFailed(val stage: String, val cause: Throwable?) : StartResult
     }
 
-    private var audioRecord: AudioRecord? = null
+    @Volatile private var audioRecord: PcmReader? = null
     private var codec: MediaCodec? = null
+    // MediaRecorder cannot prepend PCM. For a promoted 3GP session use the
+    // same PCM pump with AMR-NB/WB and its 20 ms packet clock.
+    private var amr = false
+    private fun packetTimeUs(index: Long) =
+        if (amr) index * 20_000L else aacPtsUs(index, sampleRateConfig)
+
     private var muxer: MediaMuxer? = null
     private var frameIndexWriter: AacFrameIndex.Writer? = null
     private var recordingJob: Job? = null
@@ -252,7 +258,7 @@ class AacCodecRecorderV2 @Inject constructor(
             .coerceAtMost(bufferSize)
 
         val recorder = try {
-            AudioRecordFactory.create(
+            PcmReader(
                 audioInput, sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT, bufferSize
             )
         } catch (e: SecurityException) {
@@ -275,11 +281,14 @@ class AacCodecRecorderV2 @Inject constructor(
         }
         audioRecord = recorder
 
-        val encoderInfo = selectAacEncoder(
+        amr = outputFile.extension.equals("3gp", ignoreCase = true)
+        val encoderInfo = if (amr) null else selectAacEncoder(
             aacEncoderCandidates(sampleRate, channelCount),
             clampAacBitRate(bitrate, sampleRate, channelCount, Int.MAX_VALUE),
         )
-        val encodingBitRate = clampAacBitRate(
+        val encodingBitRate = if (amr) {
+            if (sampleRate == 8000) 12_200 else 23_850
+        } else clampAacBitRate(
             bitrate, sampleRate, channelCount, encoderInfo?.maxBitRate ?: Int.MAX_VALUE
         )
         if (encodingBitRate != bitrate) {
@@ -299,7 +308,8 @@ class AacCodecRecorderV2 @Inject constructor(
         codec = encoder
 
         muxer = try {
-            MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            MediaMuxer(outputFile.absolutePath, if (amr) MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP
+                else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         } catch (e: IOException) {
             return releaseAndFail("muxer", e)
         } catch (e: IllegalArgumentException) {
@@ -332,8 +342,13 @@ class AacCodecRecorderV2 @Inject constructor(
         bitrate: Int,
         readChunkSize: Int,
     ): MediaCodec {
-        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channelCount).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        val mime = when {
+            !amr -> MediaFormat.MIMETYPE_AUDIO_AAC
+            sampleRate == 8000 -> MediaFormat.MIMETYPE_AUDIO_AMR_NB
+            else -> MediaFormat.MIMETYPE_AUDIO_AMR_WB
+        }
+        val format = MediaFormat.createAudioFormat(mime, sampleRate, channelCount).apply {
+            if (!amr) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, readChunkSize * 2)
             setInteger(
@@ -345,7 +360,7 @@ class AacCodecRecorderV2 @Inject constructor(
         val encoder = if (encoderName != null) {
             MediaCodec.createByCodecName(encoderName)
         } else {
-            MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            MediaCodec.createEncoderByType(mime)
         }
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -405,7 +420,8 @@ class AacCodecRecorderV2 @Inject constructor(
         try {
             while (isActive && _isRecording) {
                 if (recorder == null || encoder == null) break
-                val read = recorder.read(pcm, 0, readChunkSize)
+                val read = recorder.read(pcm, readChunkSize)
+                if (read == 0 && recorder.buffered != null) break
                 if (read < 0) {
                     // Every error code ends the recording, ERROR_DEAD_OBJECT included: a dead
                     // AudioRecord returns immediately, so staying in the loop would spin with a
@@ -416,7 +432,7 @@ class AacCodecRecorderV2 @Inject constructor(
                     failure = IOException("AudioRecord read failed with code $read").takeIf { _isRecording }
                     break
                 }
-                if (_isPaused) {
+                if (_isPaused && recorder.buffered == null) {
                     // Discard the PCM captured while paused: not feeding it is what keeps the
                     // encoded timeline gapless, since timestamps follow the frames actually fed.
                     drainEncoder(encoder, session, endOfStream = false)
@@ -526,7 +542,7 @@ class AacCodecRecorderV2 @Inject constructor(
                         session.trackIndex = activeMuxer.addTrack(trackFormat)
                         activeMuxer.start()
                         session.muxerStarted = true
-                        openFrameIndex(session.outputFile, trackFormat)
+                        if (!amr) openFrameIndex(session.outputFile, trackFormat)
                     }
                 }
                 index >= 0 -> {
@@ -577,7 +593,7 @@ class AacCodecRecorderV2 @Inject constructor(
         if (buffer != null && info.size > 0 && session.muxerStarted) {
             buffer.position(info.offset)
             buffer.limit(info.offset + info.size)
-            info.presentationTimeUs = aacPtsUs(session.muxedFrameCount, sampleRateConfig)
+            info.presentationTimeUs = packetTimeUs(session.muxedFrameCount)
             info.flags = info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
             muxer?.writeSampleData(session.trackIndex, buffer, info)
             frameIndexWriter?.append(info.size)
@@ -683,7 +699,7 @@ class AacCodecRecorderV2 @Inject constructor(
             if (index >= 0) {
                 encoder.queueInputBuffer(
                     index, 0, 0,
-                    aacPtsUs(session.muxedFrameCount, sampleRateConfig),
+                    packetTimeUs(session.muxedFrameCount),
                     MediaCodec.BUFFER_FLAG_END_OF_STREAM
                 )
                 break
@@ -699,6 +715,7 @@ class AacCodecRecorderV2 @Inject constructor(
 
     override fun resumeRecording(): Boolean {
         if (!_isRecording || !_isPaused) return false
+        audioRecord?.buffered?.pause(false)
         _isPaused = false
         emitEvent(RecorderEvent.OnResumeRecording)
         scheduleRecordingTimeUpdateBuffered()
@@ -715,6 +732,7 @@ class AacCodecRecorderV2 @Inject constructor(
             Timber.e("Recording has already paused")
             return false
         }
+        audioRecord?.buffered?.pause(true)
         _isPaused = true
         emitEvent(RecorderEvent.OnPauseRecording)
         return true
@@ -725,6 +743,12 @@ class AacCodecRecorderV2 @Inject constructor(
         if (!_isRecording) {
             Timber.e("Recording has already stopped or hasn't started")
             return false
+        }
+        // A stop can arrive while the prefix is still being written. Close the
+        // producer now, but drain every frame up to the stop before finalising.
+        audioRecord?.buffered?.let {
+            it.finish()
+            return true
         }
         // Flip the flags only; the recording coroutine finishes its current read, flushes the
         // encoder, closes the container, emits OnStopRecording and releases the hardware. No
