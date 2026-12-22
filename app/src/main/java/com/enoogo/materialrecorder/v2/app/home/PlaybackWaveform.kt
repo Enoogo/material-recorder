@@ -69,6 +69,7 @@ internal fun PlaybackWaveform(
     var width by remember { mutableStateOf(0) }
     var touching by remember(state.recordPath, state.recordId) { mutableStateOf(false) }
     val mode = state.waveformMode
+    val realtime = !compact && state.realtimeWaveform
     val sessionKey = remember(state.recordPath, state.recordId, mode) { Any() }
     val requested = remember(window, width, sessionKey, previewSamples) {
         when {
@@ -84,7 +85,7 @@ internal fun PlaybackWaveform(
 
     // One stable owner for the full-width fallback. The first read survives finger
     // movement. A new gesture cancels stale detail work, never the full overview.
-    LaunchedEffect(views, lifecycle, width, requested != null) {
+    LaunchedEffect(views, lifecycle, width, requested != null, realtime) {
         if (requested == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val reader = WaveformSession(state.recordPath, mode)
@@ -103,11 +104,15 @@ internal fun PlaybackWaveform(
                 // WAV view ahead of the next gesture, skipping superseded requests.
                 val prefetch = !compact && withContext(Dispatchers.IO) { reader.canPrefetch() }
                 if (prefetch) launch {
-                    snapshotFlow { current.surround(width) }.conflate().collect { area ->
+                    snapshotFlow {
+                        if (touching && !realtime) null else current.surround(width)
+                    }.conflate().collect { area ->
                         if (area == null || area == views.surround?.region) return@collect
                         try {
                             val data = withContext(Dispatchers.IO) { reader.load(area, precise = false) }
-                            if (data.region == current.surround(width)) views.surround = data
+                            if ((!touching || realtime) && data.region == current.surround(width)) {
+                                views.surround = data
+                            }
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (e: Exception) {
@@ -115,34 +120,78 @@ internal fun PlaybackWaveform(
                         }
                     }
                 }
-                snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
-                    if (region == null) return@collectLatest
-                    failed = false
-                    // The WAV prefetcher follows continuous pinches. For compressed audio
-                    // only read a small preview once the fingers pause.
-                    if (moving) {
-                        delay(90)
-                        if (compact || prefetch) return@collectLatest
+                if (prefetch) launch {
+                    // Only warm intermediate zoom levels while idle. A new touch cancels
+                    // these optional reads before they compete with the visible region.
+                    snapshotFlow { if (touching) null else current.zoomOutPreviews(width) }
+                        .collectLatest { levels ->
+                            if (levels == null || levels.isEmpty() && views.contains(full)) return@collectLatest
+                            delay(50)
+                            // Zooming during the first full-width read may leave just the
+                            // 64-column overview. Finish that level too, even away from 1×.
+                            for (area in levels + full) {
+                                if (views.contains(area)) continue
+                                try {
+                                    val data = withContext(Dispatchers.IO) { reader.load(area, precise = false) }
+                                    if (!touching) views.publish(data)
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (e: Exception) {
+                                    Timber.w(e, "Wider WAV samples unavailable")
+                                    break
+                                }
+                            }
+                        }
+                }
+                if (realtime) launch {
+                    // Finish one preview while the fingers move, then skip straight to the
+                    // newest viewport. Cancelling every frame can starve a slower decoder.
+                    snapshotFlow { touching }.collectLatest { pressed ->
+                        if (!pressed) return@collectLatest
+                        snapshotFlow { latest }.conflate().collect { region ->
+                            if (region == null || views.contains(region)) return@collect
+                            try {
+                                val data = withContext(Dispatchers.IO) {
+                                    if (prefetch) reader.load(region, precise = false)
+                                    else reader.initial(region)
+                                }
+                                // The last result can still cover the new view or part of it.
+                                if (touching && region.startMs < current.end && region.endMs > current.start) {
+                                    views.publish(data)
+                                }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (e: Exception) {
+                                Timber.w(e, "Gesture preview unavailable")
+                            }
+                        }
                     }
+                }
+                // Refine a steady viewport even while the fingers are still down. In
+                // release-only mode keep transforming the cached geometry until lift.
+                snapshotFlow { latest to touching }.collectLatest { (region, moving) ->
+                    if (region == null || moving && !realtime) return@collectLatest
+                    failed = false
+                    if (moving) delay(90)
                     try {
                         suspend fun publish(read: suspend () -> WaveformSamples) {
                             val result = withContext(Dispatchers.IO) { read() }
                             // A gesture may have advanced before snapshotFlow dispatched.
                             if (region == latest && moving == touching) views.publish(result)
                         }
-                        if (!prefetch && !views.contains(region) && (moving ||
-                                region != full && region.endMs - region.startMs > 10_000)) {
+                        if (!prefetch && region != full && region.endMs - region.startMs > 10_000 &&
+                            !views.contains(region)) {
                             publish { reader.initial(region) }
                         }
-                        if (!moving && region == latest && !views.contains(region)) {
+                        if (region == latest && !views.contains(region)) {
                             reader.intermediate(region)?.let { level ->
                                 if (!views.contains(level)) publish { reader.load(level, precise = false) }
                             }
                             publish { reader.load(region, precise = false) }
                         }
-                        if (!moving && mode.refine(current.span, compact)) {
+                        if (mode.refine(current.span, compact)) {
                             delay(if (mode == WaveformMode.CLASSIC) 320 else 180)
-                            if (!touching && region == latest) publish { reader.load(region, precise = true) }
+                            if (touching == moving && region == latest) publish { reader.load(region, precise = true) }
                         }
                     } catch (cancel: CancellationException) {
                         throw cancel

@@ -150,7 +150,9 @@ internal class SettingsViewModel @Inject constructor(
             appVersion = context.getString(R.string.version, AndroidUtils.getAppVersion(context)),
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
             autoSelectOnTap = prefs.autoSelectOnTap,
-            preRecordMinutes = prefs.preRecordMinutes,
+            preRecordSeconds = prefs.preRecordSeconds,
+            seekPrecision = prefs.seekPrecision,
+            realtimeWaveform = prefs.realtimeWaveform,
             waveformMode = prefs.waveformMode,
             autoStopEnabled = prefs.autoStopEnabled,
             autoStopMinutes = prefs.autoStopMinutes,
@@ -450,9 +452,17 @@ internal class SettingsViewModel @Inject constructor(
                 prefs.autoSelectOnTap = action.enabled
                 _state.value = _state.value.copy(autoSelectOnTap = action.enabled)
             }
-            is SettingsScreenAction.SetPreRecordMinutes -> {
-                prefs.preRecordMinutes = action.minutes
-                _state.value = _state.value.copy(preRecordMinutes = prefs.preRecordMinutes)
+            is SettingsScreenAction.SetPreRecordSeconds -> {
+                prefs.preRecordSeconds = action.seconds
+                _state.value = _state.value.copy(preRecordSeconds = prefs.preRecordSeconds)
+            }
+            is SettingsScreenAction.SetSeekPrecision -> {
+                prefs.seekPrecision = action.multiplier
+                _state.value = _state.value.copy(seekPrecision = prefs.seekPrecision)
+            }
+            is SettingsScreenAction.SetRealtimeWaveform -> {
+                prefs.realtimeWaveform = action.enabled
+                _state.value = _state.value.copy(realtimeWaveform = action.enabled)
             }
             is SettingsScreenAction.SetWaveformMode -> {
                 prefs.waveformMode = action.mode
@@ -545,7 +555,9 @@ internal sealed class SettingsScreenAction {
     data class SelectBitrate(val value: BitRate) : SettingsScreenAction()
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
     data class SetAutoSelectOnTap(val enabled: Boolean) : SettingsScreenAction()
-    data class SetPreRecordMinutes(val minutes: Int) : SettingsScreenAction()
+    data class SetPreRecordSeconds(val seconds: Int) : SettingsScreenAction()
+    data class SetSeekPrecision(val multiplier: Int) : SettingsScreenAction()
+    data class SetRealtimeWaveform(val enabled: Boolean) : SettingsScreenAction()
     data class SetWaveformMode(val mode: WaveformMode) : SettingsScreenAction()
     data class SetAutoStop(val enabled: Boolean) : SettingsScreenAction()
     data class SetAutoStopMinutes(val minutes: Int) : SettingsScreenAction()

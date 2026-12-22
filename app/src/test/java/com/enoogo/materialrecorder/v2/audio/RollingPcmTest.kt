@@ -24,7 +24,7 @@ class RollingPcmTest {
     }
 
     @Test fun newestMinuteSurvivesRepeatedWrapsAndStopBeforeWriting() {
-        val pipe = RollingPcm(101, 1)
+        val pipe = RollingPcm(101, 60)
         val history = ByteArray(101 * 425 + 37) { (it * 17).toByte() }
         pipe.feed(history, 83)
         assertEquals(60_000, pipe.promote())
@@ -40,16 +40,28 @@ class RollingPcmTest {
     }
 
     @Test fun growingThenShrinkingKeepsNewestBytesAcrossBlockBoundaries() {
-        val pipe = RollingPcm(20, 1)
+        val pipe = RollingPcm(20, 60)
         val data = ByteArray(5217) { (it % 233).toByte() }
         pipe.feed(data.copyOfRange(0, 1619), 27)
-        pipe.resize(5)
+        pipe.resize(300)
         pipe.feed(data.copyOfRange(1619, 5016), 33)
-        pipe.resize(2)
+        pipe.resize(120)
         pipe.feed(data.copyOfRange(5016, data.size), 7)
         assertEquals(120_000, pipe.promote())
         pipe.finish()
         assertArrayEquals(data.copyOfRange(data.size - 2400, data.size), pipe.drain())
+    }
+
+    @Test fun exactSecondWindowsKeepTheTailWhenResizedMidBlock() {
+        for (seconds in listOf(1, 7, 30, 47, 299, 300)) {
+            val pipe = RollingPcm(100, 300)
+            val data = ByteArray(30237) { (it % 251).toByte() }
+            pipe.feed(data, 37)
+            pipe.resize(seconds)
+            assertEquals(seconds * 1000L, pipe.promote())
+            pipe.finish()
+            assertArrayEquals(data.copyOfRange(data.size - seconds * 100, data.size), pipe.drain())
+        }
     }
 
     @Test fun noPaddingAndNoOverwriteOnWriterStall() {
@@ -64,7 +76,7 @@ class RollingPcmTest {
     }
 
     @Test fun inFlightPartOfTheNextReadCountsTowardTheMinute() {
-        val pipe = RollingPcm(100, 1)
+        val pipe = RollingPcm(100, 60)
         val data = ByteArray(6051) { it.toByte() }
         pipe.feed(data.copyOfRange(0, 6031), 20)
         assertEquals(60_000, pipe.promote(inFlightBytes = 13))
@@ -79,12 +91,12 @@ class RollingPcmTest {
             val pipe = RollingPcm(53, 1)
             var expected = byteArrayOf()
             repeat(80) {
-                val minutes = random.nextInt(1, 6)
-                pipe.resize(minutes)
+                val seconds = random.nextInt(1, 301)
+                pipe.resize(seconds)
                 val next = random.nextBytes(random.nextInt(10, 3000))
                 pipe.feed(next, 41)
                 val all = expected + next
-                expected = all.copyOfRange((all.size - 53 * 60 * minutes).coerceAtLeast(0), all.size)
+                expected = all.copyOfRange((all.size - 53 * seconds).coerceAtLeast(0), all.size)
             }
             pipe.promote()
             pipe.finish()

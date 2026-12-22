@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.v2.DefaultValues
 import com.enoogo.materialrecorder.v2.app.RecordsDropDownMenu
 import com.enoogo.materialrecorder.v2.app.components.onDebounceClick
 import com.enoogo.materialrecorder.v2.data.model.PlaybackSpeed
@@ -363,6 +364,7 @@ fun PlaybackSlider(
     enabled: Boolean = true,
     onDragStart: () -> Unit = {},
     onDragProgress: (Float) -> Unit = onProgressChange,
+    seekPrecision: Int = DefaultValues.SEEK_PRECISION,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var trackWidth by remember { mutableIntStateOf(0) }
@@ -371,7 +373,7 @@ fun PlaybackSlider(
     val preview by rememberUpdatedState(onDragProgress)
     val commit by rememberUpdatedState(onProgressChange)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        // Keep Material's keyboard and accessibility actions. Only touch input uses fine seeking.
+        // Keep Material's keyboard and accessibility actions underneath the touch layer.
         Slider(
             modifier = Modifier.fillMaxWidth(),
             value = current,
@@ -381,11 +383,17 @@ fun PlaybackSlider(
                 SliderDefaults.Track(state, Modifier.onSizeChanged { trackWidth = it.width })
             }
         )
-        if (enabled) Box(Modifier.matchParentSize().pointerInput(rtl) {
+        if (enabled) Box(Modifier.matchParentSize().pointerInput(rtl, seekPrecision) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val width = trackWidth.coerceAtLeast(1)
                 val anchor = current
+                val trackLeft = (size.width - width) / 2f
+                val thumbX = trackLeft + width * (if (rtl) 1f - anchor else anchor)
+                // The thin Material handle needs a finger-sized hit area. Lock the ratio on
+                // down, including when a fine drag later crosses the moving thumb.
+                val onThumb = abs(down.position.x - thumbX) <= 20.dp.toPx()
+                val scale = if (onThumb) 1 else seekPrecision.coerceAtLeast(1)
                 var dragging = false
                 var target = anchor
                 try {
@@ -405,11 +413,11 @@ fun PlaybackSlider(
                         }
                         if (dragging) {
                             val dx = if (rtl) -delta.x else delta.x
-                            target = (anchor + dx / (10f * width)).coerceIn(0f, 1f)
+                            target = (anchor + dx / width / scale).coerceIn(0f, 1f)
                             preview(target)
                             point.consume()
                         } else if (!point.pressed) {
-                            val x = (down.position.x - (size.width - width) / 2f) / width
+                            val x = (down.position.x - trackLeft) / width
                             commit((if (rtl) 1f - x else x).coerceIn(0f, 1f))
                             point.consume()
                         }
@@ -530,6 +538,7 @@ fun TimePanel(
     onProgressChange: (Float) -> Unit,
     onDragStart: () -> Unit = {},
     onDragProgress: (Float) -> Unit = onProgressChange,
+    seekPrecision: Int = DefaultValues.SEEK_PRECISION,
 ) {
     Column(
         modifier = Modifier
@@ -627,7 +636,10 @@ fun TimePanel(
             )
         }
         if (isSliderEnabled) {
-            PlaybackSlider(progress, onProgressChange, onDragStart = onDragStart, onDragProgress = onDragProgress)
+            PlaybackSlider(
+                progress, onProgressChange, onDragStart = onDragStart,
+                onDragProgress = onDragProgress, seekPrecision = seekPrecision,
+            )
         } else {
             Spacer(Modifier.height(20.dp))
         }

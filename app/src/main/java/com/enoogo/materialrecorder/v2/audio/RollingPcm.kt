@@ -1,5 +1,6 @@
 package com.enoogo.materialrecorder.v2.audio
 
+import com.enoogo.materialrecorder.v2.DefaultValues
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -8,10 +9,10 @@ import kotlin.concurrent.withLock
  * At the tap freeze the read position, then queue live PCM separately while the file
  * is opened and the prefix is written. A slow writer must never overwrite saved audio.
  */
-internal class RollingPcm(private val bytesPerSecond: Int, minutes: Int) {
+internal class RollingPcm(private val bytesPerSecond: Int, seconds: Int) {
     private val lock = ReentrantLock()
     private val ready = lock.newCondition()
-    private var history: Ring? = Ring(minutes * 60)
+    private var history: Ring? = Ring(seconds.coerceIn(DefaultValues.PRE_RECORD_SECONDS_RANGE))
     private var live: Ring? = null
     private var claimed = false
     private var closed = false
@@ -20,9 +21,9 @@ internal class RollingPcm(private val bytesPerSecond: Int, minutes: Int) {
     val buffering get() = lock.withLock { !claimed && !closed }
     val finished get() = lock.withLock { closed }
 
-    fun resize(minutes: Int) = lock.withLock {
+    fun resize(requestedSeconds: Int) = lock.withLock {
         val old = history ?: return@withLock
-        val seconds = minutes.coerceIn(1, 5) * 60
+        val seconds = requestedSeconds.coerceIn(DefaultValues.PRE_RECORD_SECONDS_RANGE)
         if (!claimed && !closed && seconds != old.seconds) {
             history = Ring(seconds).also { old.moveNewestTo(it) }
         }

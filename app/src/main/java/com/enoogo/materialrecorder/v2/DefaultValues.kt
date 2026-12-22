@@ -52,6 +52,12 @@ object DefaultValues {
     val Default3GpSampleRate: SampleRate = SampleRate.SR16000
     val Default3GpChannelCount: ChannelCount = ChannelCount.Mono
 
+    const val PRE_RECORD_SECONDS = 30
+    val PRE_RECORD_SECONDS_RANGE = 1..300
+    const val SEEK_PRECISION = 10
+    val SEEK_PRECISION_RANGE = 1..100
+    const val REALTIME_WAVEFORM = true
+
     const val DEFAULT_RECORD_AUTHOR_NAME = "Material Recorder"
 
     @Deprecated("Should not be used anymore")

@@ -17,6 +17,7 @@
 package com.enoogo.materialrecorder.v2.app.settings
 
 import android.os.Parcelable
+import com.enoogo.materialrecorder.v2.DefaultValues
 import com.enoogo.materialrecorder.v2.data.model.AudioSource
 import com.enoogo.materialrecorder.v2.data.model.BitRate
 import com.enoogo.materialrecorder.v2.data.model.ChannelCount
@@ -46,7 +47,9 @@ data class SettingsState(
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
     val autoSelectOnTap: Boolean = true,
-    val preRecordMinutes: Int = 1,
+    val preRecordSeconds: Int = DefaultValues.PRE_RECORD_SECONDS,
+    val seekPrecision: Int = DefaultValues.SEEK_PRECISION,
+    val realtimeWaveform: Boolean = DefaultValues.REALTIME_WAVEFORM,
     val waveformMode: WaveformMode = WaveformMode.CLASSIC,
     val autoStopEnabled: Boolean = false,
     val autoStopMinutes: Int = 60,

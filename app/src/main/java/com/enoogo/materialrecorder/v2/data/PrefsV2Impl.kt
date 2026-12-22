@@ -323,9 +323,31 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
             autoSelect.value = value
         }
 
-    override var preRecordMinutes: Int
-        get() = sharedPreferences.getInt("pre_record_minutes", 1).coerceIn(1, 5)
-        set(value) { sharedPreferences.edit { putInt("pre_record_minutes", value.coerceIn(1, 5)) } }
+    override var preRecordSeconds: Int
+        get() {
+            // Only an explicit selection was stored in 1.3.0. Leave untouched installs on the new default.
+            val oldMinutes = sharedPreferences.getInt("pre_record_minutes", 0)
+            val fallback = if (oldMinutes in 1..5) oldMinutes * 60 else DefaultValues.PRE_RECORD_SECONDS
+            return sharedPreferences.getInt("pre_record_seconds", fallback)
+                .coerceIn(DefaultValues.PRE_RECORD_SECONDS_RANGE)
+        }
+        set(value) {
+            sharedPreferences.edit {
+                putInt("pre_record_seconds", value.coerceIn(DefaultValues.PRE_RECORD_SECONDS_RANGE))
+                remove("pre_record_minutes")
+            }
+        }
+
+    override var seekPrecision: Int
+        get() = sharedPreferences.getInt("seek_precision", DefaultValues.SEEK_PRECISION)
+            .coerceIn(DefaultValues.SEEK_PRECISION_RANGE)
+        set(value) {
+            sharedPreferences.edit { putInt("seek_precision", value.coerceIn(DefaultValues.SEEK_PRECISION_RANGE)) }
+        }
+
+    override var realtimeWaveform: Boolean
+        get() = sharedPreferences.getBoolean("realtime_waveform", DefaultValues.REALTIME_WAVEFORM)
+        set(value) { sharedPreferences.edit { putBoolean("realtime_waveform", value) } }
 
     override var waveformMode: WaveformMode
         get() = WaveformMode.fromKey(sharedPreferences.getString("waveform_mode", null))

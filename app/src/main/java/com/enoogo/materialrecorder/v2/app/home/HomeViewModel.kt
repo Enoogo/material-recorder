@@ -50,6 +50,7 @@ import com.enoogo.materialrecorder.util.AudioManagerHelper
 import com.enoogo.materialrecorder.util.BluetoothDeviceInfo
 import com.enoogo.materialrecorder.util.BluetoothMicState
 import com.enoogo.materialrecorder.util.TimeUtils
+import com.enoogo.materialrecorder.v2.DefaultValues
 import com.enoogo.materialrecorder.v2.analytics.AnalyticsTracker
 import com.enoogo.materialrecorder.v2.app.RecordingShare
 import com.enoogo.materialrecorder.v2.app.calculateGridStep
@@ -556,6 +557,8 @@ class HomeViewModel @Inject constructor(
         val audioSource = prefs.settingAudioSource
         _state.value = _state.value.copy(
             waveformMode = prefs.waveformMode,
+            seekPrecision = prefs.seekPrecision,
+            realtimeWaveform = prefs.realtimeWaveform,
             selectedAudioSource = audioSource,
             isSystemAudioRecordingSelected = audioSource.isSystemAudio && isSystemAudioCaptureSupported(),
         )
@@ -620,6 +623,8 @@ class HomeViewModel @Inject constructor(
                     recordPath = activeRecord.path,
                     recordSampleRate = activeRecord.sampleRate,
                     waveformMode = prefs.waveformMode,
+                    seekPrecision = prefs.seekPrecision,
+                    realtimeWaveform = prefs.realtimeWaveform,
                     markers = if (changed) ClipMarkers() else _state.value.markers,
                     looping = !changed && _state.value.looping,
                     waveformState = _state.value.waveformState.copy(
@@ -720,6 +725,9 @@ class HomeViewModel @Inject constructor(
                     val bluetoothState = audioManagerHelper.bluetoothMicState.value
                     _state.value = HomeScreenState(
                         bottomBarState = bottomBarState,
+                        waveformMode = prefs.waveformMode,
+                        seekPrecision = prefs.seekPrecision,
+                        realtimeWaveform = prefs.realtimeWaveform,
                         waveformState = WaveformState(),
                         isBluetoothMicAvailable = bluetoothState.isAvailable,
                         isBluetoothMicEnabled = bluetoothState.isEnabled,
@@ -1501,6 +1509,8 @@ data class HomeScreenState(
     val recordPath: String = "",
     val recordSampleRate: Int = 0,
     val waveformMode: WaveformMode = WaveformMode.CLASSIC,
+    val seekPrecision: Int = DefaultValues.SEEK_PRECISION,
+    val realtimeWaveform: Boolean = DefaultValues.REALTIME_WAVEFORM,
     val markers: ClipMarkers = ClipMarkers(),
     val looping: Boolean = false,
     val exporting: Boolean = false,

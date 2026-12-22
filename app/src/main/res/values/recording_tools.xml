@@ -25,5 +25,10 @@
     <string name="waveform_classic">Classic peaks</string>
     <string name="waveform_classic_info">Reads two short bursts from each WAV interval, or a limited number of packets from compressed audio. The line shows the lowest and highest sampled values. To keep zooming responsive, views longer than one minute use sampled peaks. Zoom in for exact peaks.</string>
     <string name="waveform_detailed">Detailed peaks (1.2.1)</string>
-    <string name="waveform_detailed_info">Shows a quick overview, then samples more of the recording. After you lift your fingers, the main player scans the visible audio in the background and replaces the entire waveform with exact peaks. Long recordings can take more time and power.</string>
+    <string name="waveform_detailed_info">Shows an overview first, then scans the visible audio in the background for exact peaks. Long recordings can take more time and power.</string>
+    <string name="numeric_range">Enter a whole number from %1$d to %2$d</string>
+    <string name="seek_precision_hint">Drag the handle directly. Elsewhere, drag %1$d pixels to move the handle 1 pixel.</string>
+    <string name="seek_precision">Fine seek multiplier</string>
+    <string name="waveform_realtime_hint">Update details while zooming or panning on the home screen. Turn off to update on release.</string>
+    <string name="waveform_realtime">Real-time waveform</string>
 </resources>

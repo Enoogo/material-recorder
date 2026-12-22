@@ -330,7 +330,7 @@ class AudioRecordingService : Service() {
                 status.active -> RecordingTileState.setActive(true) // keep the current file, do not re-arm
             }
             ACTION_RESIZE -> if (status.buffering) {
-                capture?.pcm?.resize(prefs.preRecordMinutes)
+                capture?.pcm?.resize(prefs.preRecordSeconds)
                 updateNotification()
             }
             ACTION_PAUSE_RESUME_RECORDING -> if (status.active) handlePauseResumeAction()
@@ -345,7 +345,7 @@ class AudioRecordingService : Service() {
         _recordingState.value = RecordingServiceState()
         val input = PreCapture(
             resolveAudioInput(), prefs.settingSampleRate.value, prefs.settingChannelCount.value,
-            prefs.settingRecordingFormat, prefs.preRecordMinutes,
+            prefs.settingRecordingFormat, prefs.preRecordSeconds,
         )
         capture = input
         recordingAmplitudes.clear()
@@ -1172,7 +1172,7 @@ class AudioRecordingService : Service() {
                 this, 0, Intent(this, AudioRecordingService::class.java).setAction(command), flags
             )
             return NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(getString(R.string.pre_record_live, prefs.preRecordMinutes))
+                .setContentTitle(getString(R.string.pre_record_live, prefs.preRecordSeconds))
                 .setContentText(getString(R.string.pre_record_notification))
                 .setSmallIcon(R.drawable.ic_tile_pre_record)
                 .setContentIntent(contentIntent)

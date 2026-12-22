@@ -52,7 +52,11 @@ import org.robolectric.annotation.GraphicsMode
 class RecorderUiTest {
     private val name = "2026-12-15_16-41-52"
 
-    @Test fun dragAnywhereIsRelativeAndTapsStillSeek() {
+    @Test fun thumbFollowsFingerAndTrackUsesConfiguredPrecision() {
+        for (precision in listOf(1, 10, 37)) checkSlider(precision)
+    }
+
+    private fun checkSlider(precision: Int) {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val commits = mutableListOf<Float>()
@@ -60,7 +64,7 @@ class RecorderUiTest {
             var starts = 0
             activity.setContent {
                 PlaybackSlider(.5f, { commits.add(it) }, onDragStart = { starts++ },
-                    onDragProgress = { previews.add(it) })
+                    onDragProgress = { previews.add(it) }, seekPrecision = precision)
             }
             shadowOf(Looper.getMainLooper()).idle()
             val view = activity.findViewById<View>(android.R.id.content)
@@ -81,14 +85,23 @@ class RecorderUiTest {
             gesture(620f, 0f)
             check(commits.size == 2 && commits[0] < .2f && commits[1] > .7f)
             val px = (commits[1] - commits[0]) / 500
-            for ((x, dx) in listOf(120f to 100f, 720f to -10f, view.width / 2f to 80f)) {
+            val center = view.width / 2f
+            for ((x, dx, divisor) in listOf(
+                Triple(120f, 100f, precision),
+                Triple(720f, -10f, precision),
+                Triple(120f, 420f, precision), // Cross the thumb without switching modes.
+                Triple(center, 80f, 1),
+                Triple(center + 9f, -42f, 1),
+                Triple(center, -500f, 1),
+                Triple(center, 500f, 1),
+            )) {
                 previews.clear()
                 gesture(x, dx)
-                val expected = .5f + dx * px / 10
+                val expected = (.5f + dx * px / divisor).coerceIn(0f, 1f)
                 check(previews.isNotEmpty() && previews.all { kotlin.math.abs(it - expected) < .00001f })
                 check(kotlin.math.abs(commits.last() - expected) < .00001f)
             }
-            check(starts == 3 && commits.size == 5)
+            check(starts == 7 && commits.size == 9)
         }
     }
 
@@ -139,9 +152,12 @@ class RecorderUiTest {
         }
     }
 
-    @Test fun waveformModes() = render("waveform-modes", false, 304) {
+    @Test fun waveformModes() = render("waveform-modes", false, 670) {
         Surface(Modifier.fillMaxSize()) {
-            androidx.compose.foundation.layout.Column { WaveformSettings(WaveformMode.CLASSIC) {} }
+            androidx.compose.foundation.layout.Column {
+                WaveformSettings(WaveformMode.CLASSIC) {}
+                PlaybackSettings(realtime = true, precision = 10) {}
+            }
         }
     }
 
@@ -333,6 +349,13 @@ class RecorderUiTest {
                     onAction(SettingsScreenAction.SetWaveformMode(mode))
                     check(state.value.waveformMode == mode && PrefsV2Impl(activity).waveformMode == mode)
                 }
+                onAction(SettingsScreenAction.SetSeekPrecision(17))
+                onAction(SettingsScreenAction.SetRealtimeWaveform(false))
+                onAction(SettingsScreenAction.SetPreRecordSeconds(23))
+                val saved = PrefsV2Impl(activity)
+                check(state.value.seekPrecision == 17 && saved.seekPrecision == 17)
+                check(!state.value.realtimeWaveform && !saved.realtimeWaveform)
+                check(state.value.preRecordSeconds == 23 && saved.preRecordSeconds == 23)
                 onAction(SettingsScreenAction.SetAutoStop(true))
                 onAction(SettingsScreenAction.SetAutoStopMinutes(150))
             }

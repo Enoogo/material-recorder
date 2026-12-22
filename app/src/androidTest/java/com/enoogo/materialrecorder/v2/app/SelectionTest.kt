@@ -1,15 +1,23 @@
 package com.enoogo.materialrecorder.v2.app
 
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.v2.DefaultValues
+import com.enoogo.materialrecorder.v2.app.settings.NumericSetting
+import com.enoogo.materialrecorder.v2.app.settings.PlaybackSettings
+import com.enoogo.materialrecorder.v2.app.settings.SettingsScreenAction
 import com.enoogo.materialrecorder.v2.theme.AppTheme
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,9 +29,11 @@ class SelectionTest {
     private val name = "2026-12-22_12-30-00"
     private val note = "Meeting notes"
 
-    private fun field(label: String): AccessibilityNodeInfo {
+    private fun field(label: String) = node(label, editable = true)
+
+    private fun node(label: String, editable: Boolean = false): AccessibilityNodeInfo {
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (node.isEditable && node.text?.toString() == label) return node
+            if ((!editable || node.isEditable) && node.text?.toString() == label) return node
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
                 find(child)?.let { return it }
@@ -34,7 +44,7 @@ class SelectionTest {
             Thread.sleep(50)
             instrumentation.uiAutomation.rootInActiveWindow?.let { find(it) }?.let { return it }
         }
-        error("No editor for $label")
+        error("No node for $label")
     }
 
     private fun tap(label: String) {
@@ -56,6 +66,64 @@ class SelectionTest {
         assertTrue(node.isFocused)
         assertEquals(0, node.textSelectionStart)
         assertEquals(label.length, node.textSelectionEnd)
+    }
+
+    @Test fun playbackSwitchAndNumericSettingsValidateBeforeSaving() {
+        val seconds = mutableStateOf(DefaultValues.PRE_RECORD_SECONDS)
+        val precision = mutableStateOf(DefaultValues.SEEK_PRECISION)
+        val live = mutableStateOf(DefaultValues.REALTIME_WAVEFORM)
+        fun button(id: Int): AccessibilityNodeInfo {
+            var current = node(instrumentation.targetContext.getString(id))
+            while (!current.isClickable) current = checkNotNull(current.parent)
+            return current
+        }
+        fun click(id: Int) {
+            assertTrue(button(id).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            instrumentation.waitForIdleSync()
+        }
+        fun enter(old: String, value: String) {
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            assertTrue(field(old).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            field(value)
+        }
+        ActivityScenario.launch(HomeActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                host.setContent {
+                    AppTheme(darkTheme = false) {
+                        Column {
+                            NumericSetting(
+                                host.getString(R.string.pre_record_window), R.drawable.ic_access_time,
+                                seconds.value, host.getString(R.string.pre_record_seconds_unit),
+                                DefaultValues.PRE_RECORD_SECONDS_RANGE,
+                            ) { seconds.value = it }
+                            PlaybackSettings(live.value, precision.value) { action ->
+                                when (action) {
+                                    is SettingsScreenAction.SetRealtimeWaveform -> live.value = action.enabled
+                                    is SettingsScreenAction.SetSeekPrecision -> precision.value = action.multiplier
+                                    else -> error("Unexpected setting")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            click(R.string.waveform_realtime)
+            assertFalse(live.value)
+            click(R.string.pre_record_window)
+            enter("30", "301")
+            assertFalse(button(R.string.btn_save).isEnabled)
+            enter("301", "17")
+            click(R.string.btn_save)
+            assertEquals(17, seconds.value)
+            click(R.string.seek_precision)
+            enter("10", "0")
+            assertFalse(button(R.string.btn_save).isEnabled)
+            enter("0", "25")
+            click(R.string.btn_save)
+            assertEquals(25, precision.value)
+        }
     }
 
     @Test fun renameStartsSelectedAndOneBackspaceClears() {

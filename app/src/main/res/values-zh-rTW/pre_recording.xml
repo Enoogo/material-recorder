@@ -3,9 +3,9 @@
     <string name="pre_record">預錄製</string>
     <string name="pre_record_enable">開啟預錄製</string>
     <string name="pre_record_window">預錄製時長</string>
-    <string name="pre_record_minutes">最近 %1$d 分鐘</string>
+    <string name="pre_record_seconds_unit">秒</string>
     <string name="pre_record_hint">依目前錄音設定持續擷取聲音，暫存在記憶體中。點錄音圖塊可保留最近的聲音並繼續錄製，再點一次儲存並恢復預錄製。關閉後清空快取。</string>
-    <string name="pre_record_live">預錄製中 · 最近 %1$d 分鐘</string>
+    <string name="pre_record_live">預錄製中 · 最近 %1$d 秒</string>
     <string name="pre_record_continue">繼續錄製</string>
     <string name="pre_record_discard">關閉並清空</string>
     <string name="pre_record_tile">正在預錄製，點選保留最近的聲音並繼續錄製</string>

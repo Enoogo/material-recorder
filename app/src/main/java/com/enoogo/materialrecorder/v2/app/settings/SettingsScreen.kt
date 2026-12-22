@@ -238,6 +238,7 @@ internal fun SettingsScreen(
                 AutoStopSettings(uiState, onAction, enabled = !status.active)
                 PreRecordingSettings(uiState, status, onAction)
                 WaveformSettings(uiState.waveformMode, onAction)
+                PlaybackSettings(uiState.realtimeWaveform, uiState.seekPrecision, onAction)
                 Spacer(modifier = Modifier.size(8.dp))
                 InfoTextView(
                     stringResource(

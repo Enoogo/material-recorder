@@ -118,6 +118,7 @@ fun SettingsItemCheckBox(
     iconRes: Int,
     onCheckedChange: ((Boolean) -> Unit),
     enabled: Boolean = true,
+    supportingText: String? = null,
 ) {
     ListItem(
         modifier = Modifier.toggleable(
@@ -127,6 +128,7 @@ fun SettingsItemCheckBox(
             onValueChange = onCheckedChange
         ),
         headlineContent = { Text(label) },
+        supportingContent = supportingText?.let { { Text(it) } },
         leadingContent = { Icon(painterResource(iconRes), contentDescription = null) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) }
     )

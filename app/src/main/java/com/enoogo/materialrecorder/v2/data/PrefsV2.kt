@@ -91,7 +91,9 @@ interface PrefsV2 {
     var maxRecordingDurationMills: Int
     var autoSelectOnTap: Boolean
     val autoSelectOnTapFlow: StateFlow<Boolean>
-    var preRecordMinutes: Int
+    var preRecordSeconds: Int
+    var seekPrecision: Int
+    var realtimeWaveform: Boolean
     var waveformMode: WaveformMode
     var autoStopEnabled: Boolean
     var autoStopMinutes: Int

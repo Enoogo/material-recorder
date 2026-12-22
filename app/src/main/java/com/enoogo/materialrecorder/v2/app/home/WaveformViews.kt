@@ -14,7 +14,24 @@ internal fun WaveformMode.refine(span: Long, compact: Boolean) =
  * Snap to a power of two so a stream of pointer events rarely needs another read. */
 internal fun PlaybackWindow.surround(width: Int): SampleRegion? {
     if (span <= 0 || width <= 0) return null
-    val step = java.lang.Long.highestOneBit(span) * 2
+    return surroundingRegion(java.lang.Long.highestOneBit(span) * 2, width)
+}
+
+/** At deep zoom, the full overview may have only one bin in view. Keep a few
+ * intermediate WAV ranges ready for a fast pinch out. Anchor them to the file
+ * so small pans and consecutive zooms reuse the same reads. */
+internal fun PlaybackWindow.zoomOutPreviews(width: Int): List<SampleRegion> {
+    if (span <= 0 || width <= 0) return emptyList()
+    val levels = mutableListOf<SampleRegion>()
+    var step = duration / 24 // Three steps cover one eighth of the file.
+    while (step > span * 2 && levels.size < 6) {
+        surroundingRegion(step, width)?.let { levels.add(it) }
+        step /= 8
+    }
+    return levels
+}
+
+private fun PlaybackWindow.surroundingRegion(step: Long, width: Int): SampleRegion? {
     val center = (start + span / 2) / step * step
     val left = maxOf(0, center - step)
     val right = minOf(duration, center + 2 * step)

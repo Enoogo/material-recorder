@@ -25,5 +25,10 @@
     <string name="waveform_classic">经典峰值</string>
     <string name="waveform_classic_info">将可见时间划为小区间。WAV 在每个区间抽取两小段连续采样，压缩录音则间隔读取少量音频包，显示抽到的最低值和最高值。为了让缩放更流畅，超过一分钟的视野只显示抽样峰值。放大到一分钟以内后再补齐精确峰值。</string>
     <string name="waveform_detailed">精细峰值（1.2.1）</string>
-    <string name="waveform_detailed_info">先显示完整轮廓，再加密抽样。松手后，首页播放器在后台扫描可见范围内的全部采样，算出每个区间的精确峰值，再整体更新波形。长录音会花费更多时间和电量。</string>
+    <string name="waveform_detailed_info">先显示完整轮廓，再加密抽样。首页播放器在后台扫描可见范围内的全部采样，算出每个区间的精确峰值，再整体更新波形。长录音会花费更多时间和电量。</string>
+    <string name="numeric_range">请输入 %1$d 到 %2$d 之间的整数</string>
+    <string name="seek_precision_hint">按住滑块可跟手拖动。按住其他位置时，手指移动 %1$d 像素，滑块移动 1 像素。</string>
+    <string name="seek_precision">精度倍率</string>
+    <string name="waveform_realtime_hint">在首页缩放或横拖时更新波形细节。关闭后松手再更新。</string>
+    <string name="waveform_realtime">实时渲染波形</string>
 </resources>

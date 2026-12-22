@@ -158,6 +158,7 @@ class PlaybackClipTest {
                     }
                 }
             }
+            var edgeColors = ""
             fun filled(): Boolean {
                 var covered = false
                 activity.onActivity { host ->
@@ -168,9 +169,9 @@ class PlaybackClipTest {
                     val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     view.draw(Canvas(image))
                     val y = h / 2 - h / 20
-                    covered = listOf(1, 3, 7, 9).all { x ->
-                        image.getPixel(w * x / 10, y) == waveColor
-                    }
+                    val colors = listOf(1, 3, 7, 9).map { x -> image.getPixel(w * x / 10, y) }
+                    covered = colors.all { it == waveColor }
+                    if (!covered) edgeColors = colors.joinToString { Integer.toHexString(it) }
                     image.recycle()
                 }
                 return covered
@@ -188,7 +189,9 @@ class PlaybackClipTest {
                     Thread.sleep(10)
                     drawn.get() == span
                 })
-                assertTrue("Incomplete outward waveform at $span ms", filled())
+                val complete = filled()
+                assertTrue("Incomplete outward waveform at $span ms, expected " +
+                    "${Integer.toHexString(waveColor)}, got $edgeColors", complete)
             }
         }
     }

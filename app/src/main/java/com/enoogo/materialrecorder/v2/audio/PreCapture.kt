@@ -13,10 +13,10 @@ internal class PreCapture(
     val rate: Int,
     val channels: Int,
     val format: RecordingFormat,
-    minutes: Int,
+    seconds: Int,
 ) : AudioInput {
     private val frameBytes = channels * 2
-    val pcm = RollingPcm(rate * frameBytes, minutes)
+    val pcm = RollingPcm(rate * frameBytes, seconds)
     var prefixMs = 0L
         private set
 

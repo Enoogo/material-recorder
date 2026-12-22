@@ -17,6 +17,18 @@ import java.util.Calendar
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [37])
 class RecordingDefaultsTest {
+    @Test fun oldMinuteSelectionsSurviveUntilTheUserEditsInSeconds() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = app.getSharedPreferences(com.enoogo.materialrecorder.AppConstants.PREF_NAME, 0)
+        for (minutes in 1..5) {
+            store.edit().putInt("pre_record_minutes", minutes).apply()
+            assertEquals(60 * minutes, PrefsV2Impl(app).preRecordSeconds)
+        }
+        PrefsV2Impl(app).preRecordSeconds = 17
+        assertFalse(store.contains("pre_record_minutes"))
+        assertEquals(17, PrefsV2Impl(app).preRecordSeconds)
+    }
+
     @Test fun freshInstallAfterInitialPreferencesMigration() {
         val app = RuntimeEnvironment.getApplication()
         PrefsImpl.getInstance(app).migrateSettings()
@@ -34,9 +46,13 @@ class RecordingDefaultsTest {
         assertEquals(WaveformMode.CLASSIC, WaveformMode.fromKey("unknown"))
         assertEquals(WaveformMode.CLASSIC, WaveformMode.fromKey("single"))
         assertTrue(prefs.autoSelectOnTap)
-        assertEquals(1, prefs.preRecordMinutes)
+        assertEquals(30, prefs.preRecordSeconds)
+        assertEquals(10, prefs.seekPrecision)
+        assertTrue(prefs.realtimeWaveform)
         prefs.autoSelectOnTap = false
-        prefs.preRecordMinutes = 3
+        prefs.preRecordSeconds = 37
+        prefs.seekPrecision = 23
+        prefs.realtimeWaveform = false
         assertFalse(prefs.autoSelectOnTapFlow.value)
         assertFalse(prefs.autoStopEnabled)
         prefs.autoStopEnabled = true
@@ -52,9 +68,17 @@ class RecordingDefaultsTest {
         prefs.saveDescriptionToFile = false
         val reloaded = PrefsV2Impl(app)
         assertFalse(reloaded.autoSelectOnTap)
-        assertEquals(3, reloaded.preRecordMinutes)
-        reloaded.preRecordMinutes = -1
-        assertEquals(1, reloaded.preRecordMinutes)
+        assertEquals(37, reloaded.preRecordSeconds)
+        assertEquals(23, reloaded.seekPrecision)
+        assertFalse(reloaded.realtimeWaveform)
+        reloaded.preRecordSeconds = -1
+        reloaded.seekPrecision = 0
+        assertEquals(1, reloaded.preRecordSeconds)
+        assertEquals(1, reloaded.seekPrecision)
+        reloaded.preRecordSeconds = 301
+        reloaded.seekPrecision = 101
+        assertEquals(300, reloaded.preRecordSeconds)
+        assertEquals(100, reloaded.seekPrecision)
         assertTrue(reloaded.autoStopEnabled)
         assertEquals(137, reloaded.autoStopMinutes)
         reloaded.autoStopEnabled = false

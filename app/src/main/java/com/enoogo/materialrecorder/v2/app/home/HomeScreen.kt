@@ -411,6 +411,7 @@ internal fun HomeScreen(
             onRenameClick = { showRenameDialog.value = true },
             onDescriptionClick = { onAction(HomeScreenAction.ShowDescriptionDialog) },
             onProgressChange = { onAction(HomeScreenAction.OnSeekEnd(visible.time(it))) },
+            seekPrecision = uiState.seekPrecision,
             onDragStart = { onAction(HomeScreenAction.OnSeekStart) },
             onDragProgress = { onAction(HomeScreenAction.OnSeekProgress(visible.time(it))) }
         )

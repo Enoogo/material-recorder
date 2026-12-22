@@ -33,11 +33,11 @@ class PreRecordingTest {
 
     @Test fun wavPreservesEveryFrameAcrossTheTapAndImmediateStop() = runBlocking<Unit> {
         // Deterministic stereo data verifies the order and exact join even on a silent emulator.
-        val seconds = 63
+        val seconds = 33
         val rate = 16000
         val bytesPerSecond = rate * 4
         val data = kotlin.random.Random(13).nextBytes(seconds * bytesPerSecond)
-        val input = PreCapture(AudioInput.Mic(1), rate, 2, RecordingFormat.Wav, 1)
+        val input = PreCapture(AudioInput.Mic(1), rate, 2, RecordingFormat.Wav, 30)
         for (i in 0 until seconds) {
             val chunk = data.copyOfRange(i * bytesPerSecond, (i + 1) * bytesPerSecond)
             if (i == seconds - 1) input.promote()
@@ -69,7 +69,7 @@ class PreRecordingTest {
     @Test fun amrWide() = verify(RecordingFormat.ThreeGp, SampleRate.SR16000)
     @Test fun amrNarrow() = verify(RecordingFormat.ThreeGp, SampleRate.SR8000)
     @Test fun quickSettingsTile() = verify(RecordingFormat.Wav, SampleRate.SR48000, useTile = true)
-    @Test fun fullWindow() = verify(RecordingFormat.Wav, SampleRate.SR48000, 64_000)
+    @Test fun fullWindow() = verify(RecordingFormat.Wav, SampleRate.SR48000, 34_000)
 
     private val component = "com.enoogo.materialrecorder.debug/com.enoogo.materialrecorder.app.tile.RecordTileService"
     private fun statusBar(command: String) {
@@ -101,7 +101,7 @@ class PreRecordingTest {
                     prefs.settingSampleRate = rate
                     prefs.settingAudioSource = AudioSource.MIC
                     prefs.settingChannelCount = if (format == RecordingFormat.M4a) ChannelCount.Stereo else ChannelCount.Mono
-                    prefs.preRecordMinutes = 1
+                    prefs.preRecordSeconds = 30
                     val db = service.recordsDataSource
                     val before = db.getAllRecords().map { it.id }.toSet()
                     if (useTile) {
@@ -132,7 +132,7 @@ class PreRecordingTest {
                     assertEquals(format.value, saved.format)
                     assertEquals(rate.value, saved.sampleRate)
                     assertTrue(saved.size > 44)
-                    val expected = minOf(wait, 60_000L) + 1700
+                    val expected = minOf(wait, 30_000L) + 1700
                     assertTrue("Expected $expected ms, got ${saved.durationMills}", saved.durationMills in (expected - 950)..(expected + 950))
                     assertEquals(saved.id, prefs.activeRecordId)
                     assertFalse(service.recordingState.value.isRecording())

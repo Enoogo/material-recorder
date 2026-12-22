@@ -33,6 +33,29 @@ class WaveformViewsTest {
         }
     }
 
+    @Test fun deepZoomKeepsUsefulDetailForLargeOutwardJumps() {
+        val duration = 3_600_000L
+        val view = PlaybackWindow(duration, 1_800_000, 50)
+        val levels = view.zoomOutPreviews(1080)
+        assertTrue(levels.size in 1..6)
+        assertTrue(PlaybackWindow(duration).zoomOutPreviews(1080).isEmpty())
+        assertEquals(levels, view.copy(span = 60).zoomOutPreviews(1080))
+        val cache = WaveformViews(duration)
+        cache.publish(WaveformSamples(SampleRegion(0, duration, 1080), 48000, 1))
+        val detail = WaveformSamples(SampleRegion(view.start, view.end, 1080), 48000, 1)
+        cache.publish(detail)
+        for (area in levels) {
+            assertTrue(area.columns <= 384)
+            cache.publish(WaveformSamples(area, 48000, 1))
+        }
+        assertSame(detail, cache.covering(view))
+        for (span in listOf(12_000L, 120_000L, 1_300_000L)) {
+            val wider = PlaybackWindow(duration, (duration - span) / 2, span)
+            val data = requireNotNull(cache.covering(wider))
+            assertTrue(wider.span * data.rate / (1000.0 * data.stride) >= 1080 / 20)
+        }
+    }
+
     @Test fun outwardZoomUsesOnlyCompleteViewsEvenAfterCacheEviction() {
         val duration = 3_600_000L
         val cache = WaveformViews(duration)

@@ -148,6 +148,7 @@ internal fun RecordPlaybackPanel(
         val timeline = PlaybackWindow(uiState.waveformState.durationMills.coerceAtLeast(0))
         PlaybackSlider(
             progress = uiState.progress,
+            seekPrecision = uiState.seekPrecision,
             onProgressChange = { onSeekEnd(timeline.time(it)) },
             onDragStart = onSeekStart,
             onDragProgress = { onSeekProgress(timeline.time(it)) }
