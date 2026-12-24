@@ -10,6 +10,7 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.enoogo.materialrecorder.R
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import java.io.File
 
 object RecordingShare {
@@ -33,13 +34,18 @@ object RecordingShare {
             return
         }
         try {
-            val files = paths.map(::File)
-            val uris = files.map {
-                require(it.isFile && it.canRead())
-                FileProvider.getUriForFile(context, context.packageName + ".app_file_provider", it)
+            val uris = paths.map { path ->
+                if (path.isContentPath()) Uri.parse(path) else {
+                    val file = File(path)
+                    require(file.isFile && file.canRead())
+                    FileProvider.getUriForFile(context, context.packageName + ".app_file_provider", file)
+                }
             }
-            val type = if (files.size == 1) audioType(files.first().extension.ifEmpty { format.orEmpty() })
-                       else "audio/*"
+            val type = when {
+                paths.size != 1 -> "audio/*"
+                paths.first().isContentPath() -> audioType(format.orEmpty())
+                else -> audioType(File(paths.first()).extension.ifEmpty { format.orEmpty() })
+            }
             context.startActivity(chooser(context.packageManager, uris, type, title))
         } catch (_: IllegalArgumentException) {
             Toast.makeText(context, R.string.title_file_is_not_available, Toast.LENGTH_LONG).show()
@@ -52,7 +58,7 @@ object RecordingShare {
 
     internal fun audioType(extension: String): String = when (val ext = extension.lowercase()) {
         "m4a", "mp4" -> "audio/mp4"
-        "3gp", "3gpp" -> "audio/3gpp"
+        "3gp", "3gpp", "3ga" -> "audio/3gpp"
         "mp3" -> "audio/mpeg"
         "wav" -> "audio/wav"
         else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)

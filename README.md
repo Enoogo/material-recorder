@@ -2,8 +2,9 @@
 
 <p align="center">
   Android 本地录音机 · Material Design 3 · Material Symbols Rounded<br>
-  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.3.1/Material-Recorder-1.3.1.apk">下载 1.3.1 APK</a></strong>
+  <strong><a href="https://github.com/Enoogo/material-recorder/releases/download/1.4.0/Material-Recorder-1.4.0.apk">下载 1.4.0 APK</a></strong>
   &nbsp;·&nbsp; <a href="https://github.com/Enoogo/material-recorder/releases">版本记录</a>
+  &nbsp;·&nbsp; <a href="#录音保存位置">录音保存位置</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
 </p>
 
@@ -13,19 +14,46 @@
   <img src="Pictures/library.png" alt="录音按日期分组，带有文件信息、描述和书签" width="31%">
 </p>
 
-打开应用，点麦克风就能开始录音。也可以把「录音」磁贴加到系统快捷设置，点一次开始，再点一次保存。录音保存在手机上，可以按名称或描述搜索，通过系统分享面板发送给微信等应用。
+打开应用，点麦克风就能开始录音。也可以把「录音」磁贴加到系统快捷设置，点一次开始，再点一次保存。新录音默认保存在手机的 `Music/Material Recorder` 文件夹。可以在应用里按名称或描述搜索，通过系统分享面板发送给微信等应用。
 
 ## 安装
 
 <img align="right" src="Pictures/welcome.png" alt="Material Recorder 首次打开时的欢迎页" width="155">
 
-支持 Android 8.0 及以上。下载 [Material Recorder 1.3.1](https://github.com/Enoogo/material-recorder/releases/tag/1.3.1) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
+支持 Android 8.0 及以上。下载 [Material Recorder 1.4.0](https://github.com/Enoogo/material-recorder/releases/tag/1.4.0) 的 APK 并安装，首次打开时完成设置，录音时允许麦克风权限。
 
 Material Recorder 的包名是 `com.enoogo.materialrecorder`，可以与 Audio Recorder AR 并排安装。两款应用分别保存录音和设置。要带入旧录音，请先在旧应用将文件另存到公共目录，再点新应用首页左上角的导入图标。
 
 在系统快捷设置里点编辑，把带麦克风图标的「录音」磁贴拖到常用区域。开始录音后，磁贴会切换成停止图标。需要更多控制时，可以回到应用暂停、继续或结束录音。
 
 <br clear="right">
+
+## 录音保存位置
+
+首次设置时可以选好保存位置。以后想换目录，点首页左下角的齿轮，找到「录音保存位置」。**切换只影响新录音**，1.3.1 及更早版本的录音会留在原处。
+
+<p align="center">
+  <img src="Pictures/destination.png" alt="录音保存位置，默认选中手机文件夹，可选择文件夹或改为仅保存在应用内" width="412">
+</p>
+
+| 保存到 | 录音结束后在哪里找 | 卸载应用后 |
+| --- | --- | --- |
+| 手机文件夹（默认） | 在文件管理器中打开 `Music/Material Recorder` 或自己指定的文件夹 | 文件保留 |
+| 仅保存在应用内 | 在应用的录音列表中查找，需要时可分享或另存 | 文件随应用删除，卸载前请备份 |
+
+### 换到指定文件夹
+
+1. 选中「手机文件夹」，点「选择文件夹」。
+2. 在系统文件选择器中打开或新建目录，例如 `Documents/采访`，点「使用此文件夹」并允许访问。
+3. 回到设置，确认「手机文件夹」下显示了新目录。下次录音结束时会自动保存到这里。想切回 `Music/Material Recorder`，点「恢复默认目录」。
+
+两种方式都能在应用内回放、查看波形和分享。文件夹里的录音和列表里的录音是**同一份文件**。在应用中永久删除录音会同时删除文件夹里的文件。在文件管理器中移动、改名或删除文件，可能导致应用找不到它。
+
+录音时先在应用内写入音频，结束后写完标签再转存。应用会核对文件大小并更新列表，成功后清理临时文件。长录音转存时需要额外空间。如果目录失效、授权被撤回或空间不足，应用会提示并保留应用内的录音。可用「另存为」备份这一条，再重新选择文件夹。
+
+选择 3GP 格式时，部分手机会为纯音频文件使用 `.3ga` 后缀，录制格式不变。
+
+Android 8 和 9 使用默认目录时需要存储权限。Android 10 及以上使用默认目录无需额外授权。选择自定义目录时，请在系统选择器中确认授权。
 
 ## 预录制
 
@@ -136,7 +164,7 @@ WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采�
 <table>
 <tr>
 <td width="38%" valign="top">
-<img src="Pictures/settings.png" alt="设置中的录音名称格式、自动描述、文件写入和作者名称" width="100%">
+<img src="Pictures/settings.png" alt="设置中的录音保存位置、重命名提示、名称格式和自动描述" width="100%">
 </td>
 <td valign="top">
 
@@ -167,6 +195,7 @@ WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采�
 
 | 默认参数 | 设置 |
 | --- | --- |
+| 保存位置 | 手机文件夹 `Music/Material Recorder` |
 | 录音格式 | WAV，16 位 PCM |
 | 采样率 | 48 kHz |
 | 声道 | 单声道 |
@@ -182,7 +211,7 @@ WAV 录音显示文件中的 PCM 采样值。M4A 和 3GP 显示解码后的采�
 - **回放**　拖动波形或进度条定位，点倍速菜单调整播放速度。
 - **整理**　在录音列表中点书签标记重要录音，使用顶部的筛选、排序和搜索工具查找录音。
 - **分享**　点录音旁的「⋮」并选择「分享」，在 Android 分享面板中选接收应用。接收应用不支持多选时可逐条分享。
-- **备份**　默认录音目录是 `Android/data/com.enoogo.materialrecorder/files/Music/records/`。卸载前，请将重要录音另存到应用目录之外。
+- **备份**　选择「仅保存在应用内」时，录音通常位于 `Android/data/com.enoogo.materialrecorder/files/Music/records/`。卸载前，请将重要录音另存到应用目录之外。
 
 ## 从源码构建
 

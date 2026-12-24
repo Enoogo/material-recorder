@@ -83,6 +83,7 @@ import com.enoogo.materialrecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -610,7 +611,7 @@ class HomeViewModel @Inject constructor(
         val context: Context = getApplication<Application>().applicationContext
         val activeRecord = recordsDataSource.getActiveRecord()
         if (activeRecord != null) {
-            val lostRecord = if (activeRecord.isLostRecord()) {
+            val lostRecord = if (activeRecord.isLostRecord(context.contentResolver)) {
                 activeRecord
             } else {
                 null
@@ -922,14 +923,14 @@ class HomeViewModel @Inject constructor(
     private suspend fun performRenameActiveRecord(newName: String, activeRecord: Record) {
         val currentFile = File(activeRecord.path)
         // Skip rename if the name hasn't changed
-        if (currentFile.nameWithoutExtension == newName) {
+        if (activeRecord.name == newName) {
             showLoadingProgress(false)
             return
         }
         // Check if a file with the new name already exists on disk
         val extension = currentFile.extension
         val targetFile = File(currentFile.parentFile, "$newName.$extension")
-        if (targetFile.exists() && currentFile.nameWithoutExtension != newName) {
+        if (!activeRecord.path.isContentPath() && targetFile.exists()) {
             val context: Context = getApplication<Application>().applicationContext
             emitEvent(
                 HomeScreenEvent.ShowErrorSnack(
@@ -939,8 +940,11 @@ class HomeViewModel @Inject constructor(
             showLoadingProgress(false)
             return
         } else {
-            recordsDataSource.renameRecord(activeRecord, newName)
             val context: Context = getApplication<Application>().applicationContext
+            if (!recordsDataSource.renameRecord(activeRecord, newName)) {
+                emitEvent(HomeScreenEvent.ShowErrorSnack(context.getString(R.string.error_failed_to_rename)))
+                return
+            }
             emitEvent(
                 HomeScreenEvent.ShowInfoSnack(
                     context.getString(R.string.msg_record_renamed, newName)
@@ -959,7 +963,9 @@ class HomeViewModel @Inject constructor(
             val activeRecord = recordsDataSource.getActiveRecord()
             if (activeRecord != null) {
                 performRenameActiveRecord(newName, activeRecord)
-                recordsDataSource.updateRecordDescription(activeRecord.id, newDescription, writeToFile)
+                if (!recordsDataSource.updateRecordDescription(activeRecord.id, newDescription, writeToFile)) {
+                    handleError(getApplication<Application>().getString(R.string.msg_save_recording_failed))
+                }
                 updateState(false)
             }
         }
@@ -985,7 +991,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(ioDispatcher) {
             val activeRecord = recordsDataSource.getActiveRecord()
             if (activeRecord != null) {
-                recordsDataSource.updateRecordDescription(activeRecord.id, description, writeToFile)
+                if (!recordsDataSource.updateRecordDescription(activeRecord.id, description, writeToFile)) {
+                    handleError(getApplication<Application>().getString(R.string.msg_save_recording_failed))
+                    return@launch
+                }
                 withContext(mainDispatcher) {
                     _state.value = _state.value.copy(
                         showDescriptionDialog = false,
@@ -1224,7 +1233,7 @@ class HomeViewModel @Inject constructor(
             isDeleteRecordingProgressRequested = true,
             keepScreenOn = false,
         )
-        recordingService?.stopRecording()
+        recordingService?.discardRecording()
     }
 
     fun handleRestoreRecordFromRecycle(recordId: Long) {

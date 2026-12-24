@@ -141,6 +141,7 @@ internal fun WelcomeSetupSettingsScreen(
                         {
                             onAction(SettingsScreenAction.SetDarkTheme(it))
                         })
+                    DestinationSettings(uiState, onAction)
                     RecordingLabels(uiState, onAction, showNameFormatConstructorScreen)
                     AuthorNameSettingRow(
                         currentAuthorName = uiState.recordAuthorName,

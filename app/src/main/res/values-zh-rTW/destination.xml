@@ -1,0 +1,12 @@
+<resources>
+    <string name="record_destination">錄音儲存位置</string>
+    <string name="phone_folder">手機資料夾</string>
+    <string name="choose_folder">選擇資料夾</string>
+    <string name="default_folder">恢復預設資料夾</string>
+    <string name="allow_folder">允許存取</string>
+    <string name="app_storage">僅儲存在應用程式內</string>
+    <string name="app_storage_hint">解除安裝時，這些錄音也會被刪除。</string>
+    <string name="destination_hint">只影響新錄音。兩種方式都能在錄音清單中播放。</string>
+    <string name="folder_inaccessible">無法存取該資料夾，請重新選擇或授權。</string>
+    <string name="folder_fallback">寫入資料夾失敗，錄音已儲存在應用程式內。請檢查儲存位置。</string>
+</resources>

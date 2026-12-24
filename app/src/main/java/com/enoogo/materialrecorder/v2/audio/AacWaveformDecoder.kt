@@ -5,7 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.Closeable
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,16 +12,16 @@ import kotlinx.coroutines.ensureActive
 
 /** One file, serialized by WaveformSession. No decoder state is shared with playback or export. */
 internal class AacWaveformDecoder private constructor(
-    private val file: RandomAccessFile, private val index: AacPacketIndex,
+    private val file: AudioInputFile, private val index: AacPacketIndex,
     private val format: MediaFormat, private val origin: Long,
     private val stats: WaveformStats?,
 ) : Closeable {
     companion object {
         private const val FRAMES = 1024
 
-        suspend fun open(path: String, stats: WaveformStats?): AacWaveformDecoder {
+        suspend fun open(path: String, stats: WaveformStats?, resolver: android.content.ContentResolver?): AacWaveformDecoder {
             val start = System.nanoTime()
-            val file = RandomAccessFile(path, "r")
+            val file = AudioInputFile.open(path, resolver)
             try {
                 val source = MediaExtractor()
                 try {

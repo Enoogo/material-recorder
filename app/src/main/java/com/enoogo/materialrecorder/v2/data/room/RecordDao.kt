@@ -41,6 +41,9 @@ interface RecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertRecords(records: List<RecordEntity>)
 
+    @Query("UPDATE records SET path = :destination, name = :name WHERE id = :id AND path = :source AND isMovedToRecycle = 0")
+    fun relocateRecording(id: Long, source: String, destination: String, name: String): Int
+
     @Update
     fun updateRecord(record: RecordEntity): Int // Returns the number of updated rows
 

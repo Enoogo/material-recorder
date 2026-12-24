@@ -35,6 +35,10 @@ interface FileDataSource {
     @Deprecated("Not used anymore as redundant complexity logic")
     fun unmarkRecordAsDeleted(path: String): String?
 
+    fun renameDocument(path: String, name: String): String
+
+    fun updateDocumentComment(path: String, description: String): Long
+
     fun renameFile(path: String, newName: String): File?
 
     @Throws(IllegalArgumentException::class)

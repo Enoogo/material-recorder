@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import javax.inject.Inject
 
 const val DEFAULT_PAGE_SIZE = 50
@@ -178,7 +179,7 @@ internal class RecordsViewModel @Inject constructor(
 
         val deletedRecordsCount = recordsDataSource.getMovedToRecycleRecordsCount()
         val filterOptions = recordsDataSource.getFilterOptions()
-        val lostRecords = checkForLostRecords(allLoadedRecords)
+        val lostRecords = checkForLostRecords(allLoadedRecords, context.contentResolver)
         if (lostRecords.isNotEmpty()) {
             analyticsTracker.trackLostRecordsDetected(count = lostRecords.size)
         }
@@ -493,7 +494,7 @@ internal class RecordsViewModel @Inject constructor(
             recordsDataSource.getRecord(recordId)?.let { record ->
                 val currentFile = File(record.path)
                 // Skip rename if the name hasn't changed
-                if (currentFile.nameWithoutExtension == newName) {
+                if (record.name == newName) {
                     _state.value = _state.value.copy(
                         showRenameDialog = false,
                         operationSelectedRecord = null
@@ -503,7 +504,7 @@ internal class RecordsViewModel @Inject constructor(
                 // Check if a file with the new name already exists on disk
                 val extension = currentFile.extension
                 val targetFile = File(currentFile.parentFile, "$newName.$extension")
-                if (targetFile.exists() && currentFile.nameWithoutExtension != newName) {
+                if (!record.path.isContentPath() && targetFile.exists()) {
                     val context: Context = getApplication<Application>().applicationContext
                     emitEvent(
                         RecordsScreenEvent.ShowErrorSnack(
@@ -533,6 +534,9 @@ internal class RecordsViewModel @Inject constructor(
                         }
                     )
                 } else {
+                    emitEvent(RecordsScreenEvent.ShowErrorSnack(
+                        getApplication<Application>().getString(R.string.error_failed_to_rename)
+                    ))
                     _state.value = _state.value.copy(
                         showRenameDialog = false,
                         operationSelectedRecord = null
@@ -577,6 +581,9 @@ internal class RecordsViewModel @Inject constructor(
                     }
                 )
             } else {
+                emitEvent(RecordsScreenEvent.ShowErrorSnack(
+                    getApplication<Application>().getString(R.string.msg_save_recording_failed)
+                ))
                 _state.value.copy(
                     showEditDescriptionDialog = false,
                     operationSelectedRecord = null

@@ -1,0 +1,12 @@
+<resources>
+    <string name="record_destination">录音保存位置</string>
+    <string name="phone_folder">手机文件夹</string>
+    <string name="choose_folder">选择文件夹</string>
+    <string name="default_folder">恢复默认目录</string>
+    <string name="allow_folder">允许访问</string>
+    <string name="app_storage">仅保存在应用内</string>
+    <string name="app_storage_hint">卸载应用时，这些录音也会被删除。</string>
+    <string name="destination_hint">仅影响新录音。两种方式都可以在录音列表中回放。</string>
+    <string name="folder_inaccessible">无法访问该文件夹，请重新选择或授权。</string>
+    <string name="folder_fallback">写入文件夹失败，录音已保存在应用内。请在设置中检查保存位置。</string>
+</resources>

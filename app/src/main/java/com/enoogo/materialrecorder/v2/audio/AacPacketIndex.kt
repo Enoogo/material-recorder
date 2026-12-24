@@ -1,6 +1,5 @@
 package com.enoogo.materialrecorder.v2.audio
 
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -17,7 +16,7 @@ internal class AacPacketIndex private constructor(private val offsets: IntArray)
     fun size(i: Int) = (offset(i + 1) - offset(i)).toInt()
 
     private data class Box(val type: Int, val begin: Long, val end: Long) {
-        fun children(file: RandomAccessFile): List<Box> {
+        fun children(file: AudioInputFile): List<Box> {
             val result = ArrayList<Box>()
             var pos = begin
             while (pos < end) {
@@ -37,7 +36,7 @@ internal class AacPacketIndex private constructor(private val offsets: IntArray)
             return result
         }
 
-        fun payload(file: RandomAccessFile, max: Int): ByteBuffer {
+        fun payload(file: AudioInputFile, max: Int): ByteBuffer {
             require(end - begin in 1..max.toLong())
             file.seek(begin)
             return ByteBuffer.wrap(ByteArray((end - begin).toInt()).also { file.readFully(it) })
@@ -49,7 +48,7 @@ internal class AacPacketIndex private constructor(private val offsets: IntArray)
         private const val MAX_PACKETS = 1_048_575
         private const val MAX_TABLE = 4 * 1024 * 1024
 
-        suspend fun read(file: RandomAccessFile, rate: Int): AacPacketIndex {
+        suspend fun read(file: AudioInputFile, rate: Int): AacPacketIndex {
             val ctx = currentCoroutineContext()
             require(file.length() in 32..0xffffffffL)
             val top = Box(0, 0, file.length()).children(file)

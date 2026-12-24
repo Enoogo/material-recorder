@@ -1,0 +1,12 @@
+<resources>
+    <string name="record_destination">Save recordings to</string>
+    <string name="phone_folder">Phone folder</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="default_folder">Use default</string>
+    <string name="allow_folder">Allow access</string>
+    <string name="app_storage">App only</string>
+    <string name="app_storage_hint">Uninstalling the app removes these files.</string>
+    <string name="destination_hint">Only new recordings are affected. You can play them in the app either way.</string>
+    <string name="folder_inaccessible">Cannot access this folder. Select another folder or grant access.</string>
+    <string name="folder_fallback">Could not write to the folder. Saved in the app. Check the folder in Settings.</string>
+</resources>

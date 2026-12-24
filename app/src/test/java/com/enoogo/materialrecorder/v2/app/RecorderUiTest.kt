@@ -387,6 +387,19 @@ class RecorderUiTest {
         }
     }
 
+    @Test fun destination() = render("destination", false, 494) { activity ->
+        val state = androidx.compose.runtime.remember {
+            SettingsViewModel(
+                PrefsV2Impl(activity), mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                Dispatchers.Unconfined, Dispatchers.Unconfined, activity
+            ).state.value
+        }
+        Surface(Modifier.fillMaxSize()) {
+            DestinationSettings(state, {})
+        }
+    }
+
     @Test fun settings() = render("settings", true) { activity ->
         val state = androidx.compose.runtime.remember {
             SettingsViewModel(

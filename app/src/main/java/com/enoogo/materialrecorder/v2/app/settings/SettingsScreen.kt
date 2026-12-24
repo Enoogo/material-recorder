@@ -178,6 +178,7 @@ internal fun SettingsScreen(
                     {
                         onAction(SettingsScreenAction.SetKeepScreenOn(it))
                     })
+                DestinationSettings(uiState, onAction, enabled = !status.active)
                 SettingsItemCheckBox(
                     uiState.isShowRenameDialog,
                     stringResource(R.string.ask_to_rename),

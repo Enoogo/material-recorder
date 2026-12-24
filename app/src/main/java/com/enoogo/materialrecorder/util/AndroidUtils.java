@@ -351,7 +351,7 @@ public class AndroidUtils {
 
 	public static void openAudioFile(Context context, String sharePath, String name) {
 		if (sharePath != null) {
-			Uri fileUri = FileProvider.getUriForFile(
+			Uri fileUri = sharePath.startsWith("content://") ? Uri.parse(sharePath) : FileProvider.getUriForFile(
 					context,
 					context.getApplicationContext().getPackageName() + ".app_file_provider",
 					new File(sharePath)

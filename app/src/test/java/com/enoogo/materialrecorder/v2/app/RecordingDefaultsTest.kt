@@ -17,6 +17,23 @@ import java.util.Calendar
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [37])
 class RecordingDefaultsTest {
+    @Test fun defaultAndChosenFolderSurviveRestartsAndSwitches() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = PrefsV2Impl(app)
+        assertTrue(prefs.saveToFolder)
+        assertNull(prefs.recordingTree)
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FNotes"
+        prefs.recordingTree = tree
+        prefs.saveToFolder = false
+        val next = PrefsV2Impl(app)
+        assertFalse(next.saveToFolder)
+        assertEquals(tree, next.recordingTree)
+        next.saveToFolder = true
+        assertEquals(tree, PrefsV2Impl(app).recordingTree)
+        next.recordingTree = null
+        assertNull(PrefsV2Impl(app).recordingTree)
+    }
+
     @Test fun oldMinuteSelectionsSurviveUntilTheUserEditsInSeconds() {
         val app = RuntimeEnvironment.getApplication()
         val store = app.getSharedPreferences(com.enoogo.materialrecorder.AppConstants.PREF_NAME, 0)

@@ -16,7 +16,6 @@
 
 package com.enoogo.materialrecorder.util
 
-import android.annotation.TargetApi
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -28,28 +27,46 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.enoogo.materialrecorder.R
 import com.enoogo.materialrecorder.audio.AudioDecoder
+import com.enoogo.materialrecorder.v2.data.fileName
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import timber.log.Timber
 import java.io.*
 
-private const val BUFFER_SIZE = 10240
 private const val MAX_INSERT_ATTEMPTS = 32
 
 /**
  * Copies list of files into Download directory.
  * @author Dimowner
  */
-fun downloadFiles(context: Context, list: List<File>, listener: OnCopyListListener?) {
+fun downloadFiles(context: Context, paths: List<String>, listener: OnCopyListListener?) {
+	val resolver = context.contentResolver
+	val list = paths.map { path ->
+		if (path.isContentPath()) {
+			val uri = Uri.parse(path)
+			runCatching {
+				val name = checkNotNull(resolver.fileName(uri))
+				val size = checkNotNull(resolver.openFileDescriptor(uri, "r")).use { it.statSize }
+				DownloadSource(name, size, uri = uri)
+			}.getOrElse {
+				listener?.onError(context.getString(R.string.title_file_is_not_available))
+				return
+			}
+		} else {
+			val file = File(path)
+			DownloadSource(file.name, file.length(), file = file)
+		}
+	}
 	var copied = 0
 	var copiedPercent = 0
 	var failed = 0
 	var totalSize = 0f
 	for (f in list) {
-		totalSize += f.length()
+		totalSize += f.size
 	}
 	totalSize /= 100
 
 	for (f in list) {
-		val size = f.length()/100f
+		val size = f.size/100f
 		listener?.onStartCopy(f.name)
 		val copyListener = object : OnCopyListener {
 			override fun isCancel(): Boolean = listener?.isCancel ?: false
@@ -94,107 +111,61 @@ fun downloadFiles(context: Context, list: List<File>, listener: OnCopyListListen
 				}
 			}
 		}
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			downloadFile(context, f, copyListener)
-		} else {
-			downloadFile28(context, f, copyListener)
-		}
+		downloadRecording(context, f, copyListener)
 	}
 }
 
-/**
- * Copies file into Download directory.
- * @author Dimowner
- */
-@RequiresApi(29)
-fun downloadFile(context: Context, sourceFile: File, listener: OnCopyListener?) {
-	val sourceName = sourceFile.name
-	var isCancel = false
-	if (sourceFile.exists()) {
-		val mime = AudioDecoder.readRecordMime(sourceFile)
-		if (!isUriFileAlreadyExists(context, sourceName)) {
-			val resolver: ContentResolver = context.contentResolver
-			val uri = insertDownloadEntry(resolver, sourceName, mime)
-			if (uri != null) {
-				try {
-					val outputStream = resolver.openOutputStream(uri)
-					if (outputStream != null) {
-						val input = FileInputStream(sourceFile)
-						val bis = BufferedInputStream(input)
-						val sourceSize = bis.available()
+private data class DownloadSource(val name: String, val size: Long, val file: File? = null, val uri: Uri? = null)
 
-						var size = BUFFER_SIZE
-						var off = 0
-						var buf = ByteArray(size)
-						loop@ while (bis.available() > 0) {
-							isCancel = listener?.isCancel ?: false
-							if (isCancel) break@loop
-							if (bis.available() < size) {
-								size = bis.available()
-								buf = ByteArray(size)
-							}
-							off += bis.read(buf, 0, size)
-							outputStream.write(buf)
-							listener?.onCopyProgress((100f * off.toFloat() / sourceSize.toFloat()).toInt())
-						}
-						outputStream.flush()
-						outputStream.close()
-						bis.close()
-						input.close()
-						if (isCancel) {
-							resolver.delete(uri, null, null)
-							listener?.onCanceled()
-						} else {
-							listener?.onCopyFinish(context.resources.getString(R.string.downloading_success, sourceName))
-						}
-					} else {
-						resolver.delete(uri, null, null)
-						listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
-					}
-				} catch (e: IOException) {
-					Timber.e(e)
-					resolver.delete(uri, null, null)
-					listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
+@Suppress("DEPRECATION")
+private fun downloadRecording(context: Context, source: DownloadSource, listener: OnCopyListener) {
+	val resolver = context.contentResolver
+	var item: Uri? = null
+	var legacy: File? = null
+	var complete = false
+	try {
+		val input = source.file?.inputStream() ?: checkNotNull(resolver.openInputStream(checkNotNull(source.uri)))
+		input.use {
+			val output = if (Build.VERSION.SDK_INT >= 29) {
+				if (isUriFileAlreadyExists(context, source.name)) {
+					listener.onError(context.getString(R.string.downloading_failed_file_already_exists, source.name))
+					return
 				}
+				val mime = source.file?.let { AudioDecoder.readRecordMime(it) } ?: source.uri?.let(resolver::getType)
+				item = checkNotNull(insertDownloadEntry(resolver, source.name, mime))
+				checkNotNull(resolver.openOutputStream(checkNotNull(item)))
 			} else {
-				listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
+				val folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+				legacy = checkNotNull(FileUtil.createFile(folder, File(source.name).name))
+				checkNotNull(legacy).outputStream()
 			}
-		} else {
-			listener?.onError(context.resources.getString(R.string.downloading_failed_file_already_exists, sourceName))
+			output.use {
+				val buffer = ByteArray(64 * 1024)
+				var bytes = 0L
+				while (true) {
+					if (listener.isCancel) {
+						listener.onCanceled()
+						return
+					}
+					val count = input.read(buffer)
+					if (count < 0) break
+					output.write(buffer, 0, count)
+					bytes += count
+					if (source.size > 0) listener.onCopyProgress((bytes * 100 / source.size).toInt())
+				}
+				check(bytes > 0 && (source.size < 0 || bytes == source.size))
+			}
 		}
-	} else {
-		listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
-	}
-}
-
-private fun downloadFile28(context: Context, sourceFile: File, listener: OnCopyListener?) {
-	val sourceName = sourceFile.name
-	val created = FileUtil.createFile(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), sourceName)
-	if (created != null) {
-		FileUtil.copyFile(sourceFile, created,
-				object : FileUtil.FileOnCopyListener {
-					override fun isCancel(): Boolean {
-						return listener?.isCancel ?: false
-					}
-
-					override fun onCopyProgress(percent: Int) {
-						listener?.onCopyProgress(percent)
-					}
-
-					override fun onCanceled() {
-						listener?.onCanceled()
-					}
-
-					override fun onCopyFinish(message: String?) {
-						listener?.onCopyFinish(context.resources.getString(R.string.downloading_success, sourceName))
-					}
-
-					override fun onError(message: String?) {
-						listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
-					}
-				})
-	} else {
-		listener?.onError(context.resources.getString(R.string.downloading_failed, sourceName))
+		complete = true
+		listener.onCopyFinish(context.getString(R.string.downloading_success, source.name))
+	} catch (e: Exception) {
+		Timber.e(e)
+		listener.onError(context.getString(R.string.downloading_failed, source.name))
+	} finally {
+		if (!complete) {
+			item?.let { runCatching { resolver.delete(it, null, null) } }
+			legacy?.delete()
+		}
 	}
 }
 

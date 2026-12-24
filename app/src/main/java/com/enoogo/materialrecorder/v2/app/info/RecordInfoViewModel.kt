@@ -16,6 +16,11 @@
 
 package com.enoogo.materialrecorder.v2.app.info
 
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.enoogo.materialrecorder.v2.data.isContentPath
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
@@ -43,6 +48,7 @@ class RecordInfoViewModel @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val recordsDataSource: RecordsDataSource,
     private val prefs: PrefsV2,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     /** Last chosen state of the "Also save to audio file" checkbox in the description dialog. */
@@ -72,7 +78,15 @@ class RecordInfoViewModel @Inject constructor(
         if (_authorName.value != null) return // already loaded
         viewModelScope.launch {
             val name = withContext(ioDispatcher) {
-                File(filePath).readAuthorName()
+                if (!filePath.isContentPath()) File(filePath).readAuthorName() else runCatching {
+                    val reader = MediaMetadataRetriever()
+                    try {
+                        reader.setDataSource(context, Uri.parse(filePath))
+                        reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()
+                    } finally {
+                        reader.release()
+                    }
+                }.getOrDefault("")
             }
             _authorName.value = name
         }
@@ -91,6 +105,7 @@ class RecordInfoViewModel @Inject constructor(
                 if (dbRecord != null && dbRecord.description.isNotBlank()) {
                     dbRecord.description
                 } else {
+                    if (filePath.isContentPath()) return@withContext dbRecord?.description ?: fallback
                     val fileDesc = File(filePath).readDescription()
                     if (fileDesc.isNotBlank() && dbRecord != null) {
                         try {

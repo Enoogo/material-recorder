@@ -57,6 +57,7 @@ import com.enoogo.materialrecorder.v2.DefaultValues
 import com.enoogo.materialrecorder.v2.app.HomeActivity
 import com.enoogo.materialrecorder.v2.app.getNewRecordName
 import com.enoogo.materialrecorder.v2.data.FileDataSource
+import com.enoogo.materialrecorder.v2.data.RecordingFolder
 import com.enoogo.materialrecorder.v2.data.PrefsV2
 import com.enoogo.materialrecorder.v2.data.model.recordingDescription
 import com.enoogo.materialrecorder.v2.app.isDescriptionFileWriteSupported
@@ -185,6 +186,11 @@ class AudioRecordingService : Service() {
     @Volatile private var capture: PreCapture? = null
     private var captureJob: Job? = null
     @Volatile private var stopRequested = false
+    @Inject lateinit var recordingFolder: RecordingFolder
+    private var saveToFolder = false
+    private var recordingTree: String? = null
+    @Volatile private var discard = false
+    private var publishingPart: Job? = null
     private val status get() = RecordingTileState.status.value
 
     @Inject
@@ -379,6 +385,9 @@ class AudioRecordingService : Service() {
             }
         }
         stopRequested = false
+        discard = false
+        saveToFolder = prefs.saveToFolder
+        recordingTree = prefs.recordingTree
         RecordingTileState.publish(active = true, preRecording = input != null)
         audioRecorder = audioRecorderDelegate.provideAudioRecorder(fromBuffer = input != null)
         subscribeRecorderEvents()
@@ -970,6 +979,19 @@ class AudioRecordingService : Service() {
         }
     }
 
+    fun discardRecording() {
+        discard = true
+        stopRecording()
+    }
+
+    private fun publish(record: Record, tree: String?): Record {
+        return recordingFolder.publish(record, tree) ?: record.also {
+            mainHandler.post {
+                Toast.makeText(applicationContext, R.string.folder_fallback, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun stopRecording() {
         if (!status.active || !::audioRecorder.isInitialized) return
         stopRequested = true
@@ -1031,6 +1053,25 @@ class AudioRecordingService : Service() {
                         bitrate = if (record.format.convertToRecordingFormat()?.hasBitrate == true) info.bitrate else 0,
                     )
                     val success = recordsDataSource.updateRecord(recordUpdated)
+                    // Do not wait for a large file copy between two segments. Finish pending
+                    // work before the final stop can tear down the foreground service.
+                    if (!split) {
+                        publishingPart?.join()
+                        publishingPart = null
+                    }
+                    val saved = when {
+                        !success || !saveToFolder || discard -> recordUpdated
+                        split -> {
+                            val previous = publishingPart
+                            val tree = recordingTree
+                            publishingPart = serviceScope.launch {
+                                previous?.join()
+                                publish(recordUpdated, tree)
+                            }
+                            recordUpdated
+                        }
+                        else -> publish(recordUpdated, recordingTree)
+                    }
                     _recordingState.value = _recordingState.value.copy(
                         recordingState = RecordingState.STOPPED,
                     )
@@ -1040,12 +1081,12 @@ class AudioRecordingService : Service() {
                         emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
                             if (lookup != null && address.isBlank()) {
                                 getString(R.string.saved_without_location, getString(lookup.issue))
-                            } else getString(R.string.msg_recording_saved_with_name, record.name)
+                            } else getString(R.string.msg_recording_saved_with_name, saved.name)
                         ))
                         if (!split) {
                             emitEvent(AudioRecordingServiceEvent.RecordingStopped(
                                 recordId = recordedRecordId,
-                                recordName = record.name,
+                                recordName = saved.name,
                             ))
                         }
                     } else {
@@ -1097,16 +1138,17 @@ class AudioRecordingService : Service() {
                 return@withContext false
             }
             analyticsTracker.trackBrokenRecordRestoreSuccess(format = recovered.format)
+            val saved = if (saveToFolder && !discard) publish(recovered, recordingTree) else recovered
             prefs.activeRecordId = recordId
             _recordingState.value = _recordingState.value.copy(
                 recordingState = RecordingState.STOPPED,
             )
             emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
-                applicationContext.getString(R.string.msg_recording_saved_with_name, recovered.name)
+                applicationContext.getString(R.string.msg_recording_saved_with_name, saved.name)
             ))
             emitEvent(AudioRecordingServiceEvent.RecordingStopped(
                 recordId = recordId,
-                recordName = recovered.name,
+                recordName = saved.name,
             ))
             resetRecordedRecordPartCounter()
             true

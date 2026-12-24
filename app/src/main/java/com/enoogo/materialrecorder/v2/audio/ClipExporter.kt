@@ -1,6 +1,8 @@
 package com.enoogo.materialrecorder.v2.audio
 
+import android.content.ContentResolver
 import android.content.Context
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -16,7 +18,7 @@ import java.nio.ByteBuffer
 internal suspend fun exportWavClip(context: Context, path: String, range: LongRange, uri: Uri) {
     val temp = File.createTempFile("selection", ".wav", context.cacheDir)
     try {
-        decodeSelection(path, range, temp)
+        decodeSelection(path, range, temp, context.contentResolver)
         temp.inputStream().use { source ->
             checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { destination ->
                 source.copyTo(destination)
@@ -27,12 +29,14 @@ internal suspend fun exportWavClip(context: Context, path: String, range: LongRa
     }
 }
 
-internal suspend fun decodeSelection(path: String, range: LongRange, output: File) {
+internal suspend fun decodeSelection(
+    path: String, range: LongRange, output: File, resolver: ContentResolver? = null,
+) {
     RandomAccessFile(output, "rw").use { file ->
         file.setLength(0)
         file.seek(44)
         val pcm = ClipWriter(file, range)
-        readPcm(path, range, pcm)
+        readPcm(path, range, pcm, resolver = resolver)
         pcm.finish()
     }
 }
@@ -52,14 +56,16 @@ private fun MediaExtractor.timedSeek(stats: WaveformStats?, time: Long, mode: In
 
 internal suspend fun readPcm(
     path: String, range: LongRange, pcm: PcmSink, previewStepUs: Long = 0,
-    stats: WaveformStats? = null,
+    stats: WaveformStats? = null, resolver: ContentResolver? = null,
 ) {
     require(range.first >= 0 && range.last > range.first)
     val started = if (stats != null) System.nanoTime() else 0L
     if (stats != null) stats.opens++
     val extractor = MediaExtractor()
     try {
-        extractor.setDataSource(path)
+        if (path.isContentPath()) {
+            AudioInputFile.open(path, resolver).use { extractor.setDataSource(it.fd) }
+        } else extractor.setDataSource(path)
         val track = (0 until extractor.trackCount).first {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
         }

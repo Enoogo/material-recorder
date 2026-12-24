@@ -1,6 +1,5 @@
 package com.enoogo.materialrecorder.v2.audio
 
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
@@ -11,7 +10,7 @@ internal class WavPcm private constructor(
     val rate: Int, val channels: Int, private val offset: Long, private val frames: Long,
 ) {
     companion object {
-        fun parse(file: RandomAccessFile): WavPcm? {
+        fun parse(file: AudioInputFile): WavPcm? {
             if (file.length() < 44 || file.readInt() != 0x52494646) return null // RIFF
             file.seek(8)
             if (file.readInt() != 0x57415645) return null // WAVE
@@ -51,7 +50,7 @@ internal class WavPcm private constructor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ShortArray>) = size > 512
     }
 
-    private fun read(file: RandomAccessFile, start: Long, count: Int, dst: ShortArray, seek: Boolean = true) {
+    private fun read(file: AudioInputFile, start: Long, count: Int, dst: ShortArray, seek: Boolean = true) {
         if (seek) file.seek(offset + start * channels * 2)
         file.readFully(bytes, 0, count * channels * 2)
         shorts.position(0)
@@ -59,7 +58,7 @@ internal class WavPcm private constructor(
     }
 
     /** One contiguous burst per coarse bin, two independent bursts for the finer preview. */
-    suspend fun preview(file: RandomAccessFile, out: WaveformSamples, classic: Boolean) {
+    suspend fun preview(file: AudioInputFile, out: WaveformSamples, classic: Boolean) {
         val context = currentCoroutineContext()
         for (bin in 0 until out.bins) {
             context.ensureActive()
@@ -90,7 +89,7 @@ internal class WavPcm private constructor(
     }
 
     suspend fun exact(
-        file: RandomAccessFile, out: WaveformSamples, first: Long, end: Long,
+        file: AudioInputFile, out: WaveformSamples, first: Long, end: Long,
         progress: (Long) -> Unit,
     ) {
         val context = currentCoroutineContext()

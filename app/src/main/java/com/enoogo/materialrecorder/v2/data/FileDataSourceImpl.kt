@@ -18,6 +18,8 @@ package com.enoogo.materialrecorder.v2.data
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
+import com.enoogo.materialrecorder.v2.audio.writeCommentTag
 import com.enoogo.materialrecorder.AppConstants
 import com.enoogo.materialrecorder.exception.CantCreateFileException
 import com.enoogo.materialrecorder.v2.data.extensions.createFile
@@ -36,7 +38,7 @@ import javax.inject.Singleton
 
 @Singleton
 class FileDataSourceImpl @Inject internal constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext private val context: Context
 ): FileDataSource {
 
     private val recordDirectory: File? by lazy {
@@ -63,6 +65,7 @@ class FileDataSourceImpl @Inject internal constructor(
     }
 
     override fun deleteRecordFile(path: String): Boolean {
+        if (path.isContentPath()) return context.contentResolver.removeRecording(Uri.parse(path))
         return deleteFileAndChildren(File(path))
     }
 
@@ -72,6 +75,57 @@ class FileDataSourceImpl @Inject internal constructor(
 
     override fun unmarkRecordAsDeleted(path: String): String? {
         return unmarkFileAsDeleted(File(path))?.absolutePath
+    }
+
+    override fun renameDocument(path: String, name: String): String {
+        val resolver = context.contentResolver
+        val uri = Uri.parse(path)
+        val extension = checkNotNull(resolver.fileName(uri)).substringAfterLast('.')
+        return resolver.renameRecording(uri, "$name.$extension").toString()
+    }
+
+    override fun updateDocumentComment(path: String, description: String): Long {
+        val resolver = context.contentResolver
+        val uri = Uri.parse(path)
+        val ext = checkNotNull(resolver.fileName(uri)).substringAfterLast('.')
+        // jaudiotagger edits files, not descriptors. Keep the unmodified bytes until the
+        // provider has closed the new stream and confirmed its length.
+        val original = File.createTempFile("original", ".$ext", context.cacheDir)
+        var keepBackup = false
+        try {
+            checkNotNull(resolver.openInputStream(uri)).use { input ->
+                original.outputStream().use { input.copyTo(it) }
+            }
+            val edited = File.createTempFile("comment", ".$ext", context.cacheDir)
+            try {
+                original.copyTo(edited, overwrite = true)
+                check(edited.writeCommentTag(description))
+                fun replace(file: File) {
+                    checkNotNull(resolver.openOutputStream(uri, "wt")).use { output ->
+                        file.inputStream().use { check(it.copyTo(output) == file.length()) }
+                    }
+                    checkNotNull(resolver.openFileDescriptor(uri, "r")).use { check(it.statSize == file.length()) }
+                }
+                // An asynchronous MediaStore scan after closing a writable descriptor
+                // can race a subsequent rename. Publish the completed edit explicitly.
+                resolver.setPending(uri, true)
+                try {
+                    replace(edited)
+                } catch (e: Exception) {
+                    keepBackup = true
+                    replace(original)
+                    keepBackup = false
+                    throw e
+                } finally {
+                    resolver.setPending(uri, false)
+                }
+                return edited.length()
+            } finally {
+                edited.delete()
+            }
+        } finally {
+            if (!keepBackup) original.delete()
+        }
     }
 
     override fun renameFile(path: String, newName: String): File? {

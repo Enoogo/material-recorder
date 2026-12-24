@@ -3,7 +3,8 @@ package com.enoogo.materialrecorder.v2.audio
 import android.media.AudioFormat
 import android.media.MediaFormat
 import com.enoogo.materialrecorder.v2.data.model.WaveformMode
-import java.io.RandomAccessFile
+import android.content.ContentResolver
+import com.enoogo.materialrecorder.v2.data.isContentPath
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 internal class WaveformSession(
     private val path: String, private val mode: WaveformMode = WaveformMode.CLASSIC,
     private val stats: WaveformStats? = null,
+    private val resolver: ContentResolver? = null,
 ) {
     private var aac: AacWaveformDecoder? = null
     private var usePlatform = stats?.platformOnly == true
@@ -28,7 +30,7 @@ internal class WaveformSession(
         }
     }
     private val lock = Mutex()
-    private val wav by lazy { RandomAccessFile(path, "r").use { WavPcm.parse(it) } }
+    private val wav by lazy { AudioInputFile.open(path, resolver).use { WavPcm.parse(it) } }
     fun canPrefetch() = try {
         wav != null
     } catch (_: SecurityException) {
@@ -99,7 +101,7 @@ internal class WaveformSession(
             data = WaveformSamples(region, source.rate, source.channels)
             exact = precise || data.stride <= 256
             reusePeaks(data)
-            RandomAccessFile(path, "r").use { file ->
+            AudioInputFile.open(path, resolver).use { file ->
                 if (!exact) {
                     source.preview(file, data, classic = mode == WaveformMode.CLASSIC)
                 } else {
@@ -151,9 +153,9 @@ internal class WaveformSession(
         region: SampleRegion, stepUs: Long, previous: Entry?,
         progress: (WaveformSamples, Long) -> Unit,
     ): WaveformSamples {
-        if (!usePlatform && (path.endsWith(".m4a", true) || path.endsWith(".mp4", true))) {
+        if (!usePlatform && (path.isContentPath() || path.endsWith(".m4a", true) || path.endsWith(".mp4", true))) {
             try {
-                val reader = aac ?: AacWaveformDecoder.open(path, stats).also { aac = it }
+                val reader = aac ?: AacWaveformDecoder.open(path, stats, resolver).also { aac = it }
                 return reader.render(region, stepUs, previous?.partial, previous?.completed ?: 0, progress)
             } catch (cancel: CancellationException) {
                 // A canceled queue may have an outstanding slot or unconsumed output.
@@ -191,7 +193,7 @@ internal class WaveformSession(
                 target.append(data, timeUs)
                 if (stepUs == 0L) progress(target, timeUs * target.rate / 1_000_000)
             }
-        }, stepUs, stats = stats)
+        }, stepUs, stats = stats, resolver = resolver)
         return checkNotNull(samples)
     }
 }

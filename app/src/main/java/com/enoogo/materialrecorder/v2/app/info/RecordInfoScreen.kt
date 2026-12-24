@@ -47,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.enoogo.materialrecorder.v2.data.DEFAULT_RECORDING_FOLDER
+import com.enoogo.materialrecorder.v2.data.isContentPath
+import com.enoogo.materialrecorder.v2.data.fileName
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -173,7 +178,7 @@ internal fun RecordInfoScreenContent(
                             stringResource(R.string.rec_size),
                             Formatter.formatShortFileSize(context, recordInfo.size)
                         )
-                        InfoItem(stringResource(R.string.rec_location), recordInfo.location)
+                        RecordingLocationItem(recordInfo)
                         InfoItem(
                             stringResource(R.string.rec_created),
                             TimeUtils.formatDateTimeLocale(recordInfo.created)
@@ -309,15 +314,36 @@ fun RecordInfoScreenLoadingPreview() {
 }
 
 
+@Composable
+private fun RecordingLocationItem(record: RecordInfoState) {
+    val path = record.location
+    val resolver = LocalContext.current.contentResolver
+    var location by remember(path, record.name) { mutableStateOf(path) }
+    LaunchedEffect(path, record.name) {
+        if (!path.isContentPath()) return@LaunchedEffect
+        val uri = Uri.parse(path)
+        location = if (DocumentsContract.isTreeUri(uri)) {
+            DocumentsContract.getDocumentId(uri).removePrefix("primary:")
+        } else {
+            val fileName = withContext(Dispatchers.IO) {
+                runCatching { resolver.fileName(uri) }.getOrNull()
+            }
+            "$DEFAULT_RECORDING_FOLDER/${fileName ?: record.nameWithExtension}"
+        }
+    }
+    InfoItem(stringResource(R.string.rec_location), location)
+}
+
 /** Old records can still contain a thumbnail. For new recordings read only a quick preview. */
 @Composable
 private fun RecordOverview(record: RecordInfoState) {
+    val resolver = LocalContext.current.contentResolver
     var amps by remember(record.id, record.location) { mutableStateOf(record.amps) }
     LaunchedEffect(record.id, record.location) {
         if (amps.isNotEmpty() || record.duration <= 0) return@LaunchedEffect
         try {
             amps = withContext(Dispatchers.IO) {
-                val reader = WaveformSession(record.location)
+                val reader = WaveformSession(record.location, resolver = resolver)
                 val data = try {
                     reader.load(SampleRegion(0, record.duration, 360), precise = false)
                 } finally {

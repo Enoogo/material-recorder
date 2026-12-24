@@ -40,6 +40,7 @@ class RecordingShareTest {
         assertEquals("audio/mp4", RecordingShare.audioType("M4A"))
         assertEquals("audio/mpeg", RecordingShare.audioType("mp3"))
         assertEquals("audio/3gpp", RecordingShare.audioType("3gp"))
+        assertEquals("audio/3gpp", RecordingShare.audioType("3ga"))
         assertEquals("audio/wav", RecordingShare.audioType("wav"))
         assertEquals("audio/*", RecordingShare.audioType("unknown"))
     }

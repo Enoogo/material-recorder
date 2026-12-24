@@ -2,7 +2,6 @@ package com.enoogo.materialrecorder.v2.audio
 
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
-import java.io.RandomAccessFile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -34,7 +33,7 @@ class AacPacketIndexTest {
     private suspend fun parse(bytes: ByteArray): AacPacketIndex {
         val file = folder.newFile()
         file.writeBytes(bytes)
-        return RandomAccessFile(file, "r").use { AacPacketIndex.read(it, 48000) }
+        return AudioInputFile.open(file.path).use { AacPacketIndex.read(it, 48000) }
     }
 
     @Test fun exactOffsetsAndFinalShortPacket() = runBlocking {

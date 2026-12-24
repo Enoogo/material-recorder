@@ -46,6 +46,8 @@ data class SettingsState(
     val appName: String,
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
+    val saveToFolder: Boolean = true,
+    val recordingTree: String? = null,
     val autoSelectOnTap: Boolean = true,
     val preRecordSeconds: Int = DefaultValues.PRE_RECORD_SECONDS,
     val seekPrecision: Int = DefaultValues.SEEK_PRECISION,

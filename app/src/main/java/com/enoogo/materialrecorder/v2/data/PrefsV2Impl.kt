@@ -95,6 +95,14 @@ class PrefsV2Impl @Inject internal constructor(@ApplicationContext context: Cont
             }
         }
 
+    override var saveToFolder: Boolean
+        get() = sharedPreferences.getBoolean("save_to_folder", true)
+        set(value) = sharedPreferences.edit { putBoolean("save_to_folder", value) }
+
+    override var recordingTree: String?
+        get() = sharedPreferences.getString("recording_tree", null)
+        set(value) = sharedPreferences.edit { putString("recording_tree", value) }
+
     override var askToRenameAfterRecordingStopped: Boolean
         get() = sharedPreferences.getBoolean(
             PREF_KEY_ASK_TO_RENAME_AFTER_RECORDING_STOPPED, DefaultValues.IS_ASK_TO_RENAME

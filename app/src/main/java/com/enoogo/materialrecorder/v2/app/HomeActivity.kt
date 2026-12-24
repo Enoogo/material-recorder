@@ -111,11 +111,16 @@ class HomeActivity: ComponentActivity() {
     }
 
     private fun checkNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = when {
+            Build.VERSION.SDK_INT >= 33 -> Manifest.permission.POST_NOTIFICATIONS
+            Build.VERSION.SDK_INT <= 28 && prefs.saveToFolder && prefs.recordingTree == null ->
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            else -> return
+        }
         if (notificationPermissionRequested) return
         if (ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.POST_NOTIFICATIONS
+                permission
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             return
@@ -129,7 +134,7 @@ class HomeActivity: ComponentActivity() {
             return
         }
         notificationPermissionRequested = true
-        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        notificationPermissionLauncher.launch(permission)
 
     }
 }

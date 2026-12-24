@@ -47,7 +47,6 @@ import com.enoogo.materialrecorder.util.ExtensionsKt;
 import com.enoogo.materialrecorder.util.OnCopyListListener;
 import org.jetbrains.annotations.NotNull;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -136,16 +135,12 @@ public class DownloadService extends Service {
 		if (list == null || list.isEmpty()) {
 			stopService();
 		} else {
-			List<File> files = new ArrayList<>();
-			for (int i = 0; i < list.size(); i++) {
-				files.add(new File(list.get(i)));
-			}
 			startNotification();
-			copyFiles(files);
+			copyFiles(list);
 		}
 	}
 
-	private void copyFiles(final List<File> list) {
+	private void copyFiles(final List<String> list) {
 		isCancel = false;
 		copyTasks.postRunnable(new Runnable() {
 			long prevTime = 0;

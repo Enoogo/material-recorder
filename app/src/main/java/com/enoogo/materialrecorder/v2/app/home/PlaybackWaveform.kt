@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,6 +67,7 @@ internal fun PlaybackWaveform(
     onTouch: (Boolean) -> Unit = {},
     compact: Boolean = false,
 ) {
+    val resolver = LocalContext.current.contentResolver
     var width by remember { mutableStateOf(0) }
     var touching by remember(state.recordPath, state.recordId) { mutableStateOf(false) }
     val mode = state.waveformMode
@@ -88,7 +90,7 @@ internal fun PlaybackWaveform(
     LaunchedEffect(views, lifecycle, width, requested != null, realtime) {
         if (requested == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val reader = WaveformSession(state.recordPath, mode)
+            val reader = WaveformSession(state.recordPath, mode, resolver = resolver)
             try {
                 val full = SampleRegion(0, window.duration, width)
                 if (!views.hasOverview) {

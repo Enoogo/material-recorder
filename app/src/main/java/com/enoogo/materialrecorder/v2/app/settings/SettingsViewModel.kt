@@ -149,6 +149,8 @@ internal class SettingsViewModel @Inject constructor(
             appName = context.getString(R.string.app_name),
             appVersion = context.getString(R.string.version, AndroidUtils.getAppVersion(context)),
             maxRecordingDurationMinutes = prefs.maxRecordingDurationMills / 60000,
+            saveToFolder = prefs.saveToFolder,
+            recordingTree = prefs.recordingTree,
             autoSelectOnTap = prefs.autoSelectOnTap,
             preRecordSeconds = prefs.preRecordSeconds,
             seekPrecision = prefs.seekPrecision,
@@ -448,6 +450,11 @@ internal class SettingsViewModel @Inject constructor(
             is SettingsScreenAction.SelectChannelCount -> selectChannelCount(action.value)
             is SettingsScreenAction.SetMaxRecordingDuration -> setMaxRecordingDuration(action.durationMinutes)
             is SettingsScreenAction.SetAudioSource -> setAudioSource(action.audioSource)
+            is SettingsScreenAction.SetDestination -> {
+                prefs.recordingTree = action.tree
+                prefs.saveToFolder = action.folder
+                _state.value = _state.value.copy(saveToFolder = action.folder, recordingTree = action.tree)
+            }
             is SettingsScreenAction.SetAutoSelectOnTap -> {
                 prefs.autoSelectOnTap = action.enabled
                 _state.value = _state.value.copy(autoSelectOnTap = action.enabled)
@@ -554,6 +561,7 @@ internal sealed class SettingsScreenAction {
     data class SelectSampleRate(val value: SampleRate) : SettingsScreenAction()
     data class SelectBitrate(val value: BitRate) : SettingsScreenAction()
     data class SelectChannelCount(val value: ChannelCount) : SettingsScreenAction()
+    data class SetDestination(val folder: Boolean, val tree: String?) : SettingsScreenAction()
     data class SetAutoSelectOnTap(val enabled: Boolean) : SettingsScreenAction()
     data class SetPreRecordSeconds(val seconds: Int) : SettingsScreenAction()
     data class SetSeekPrecision(val multiplier: Int) : SettingsScreenAction()

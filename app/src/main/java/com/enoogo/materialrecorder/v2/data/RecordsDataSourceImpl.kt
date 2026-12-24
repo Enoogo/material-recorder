@@ -175,8 +175,12 @@ class RecordsDataSourceImpl @Inject internal constructor(
 
     override suspend fun renameRecord(record: Record, newName: String): Boolean {
         return try {
+            fun rename(path: String, name: String): String? =
+                if (path.isContentPath()) fileDataSource.renameDocument(path, name)
+                else fileDataSource.renameFile(path, name)?.absolutePath
+
             val renamed = try {
-                fileDataSource.renameFile(record.path, newName)
+                rename(record.path, newName)
             } catch (e: Exception) {
                 Timber.e(e)
                 null
@@ -189,7 +193,7 @@ class RecordsDataSourceImpl @Inject internal constructor(
                     val updated = recordDao.updateRecord(
                         record.copy(
                             name = newName,
-                            path = renamed.absolutePath
+                            path = renamed
                         ).toRecordEntity()
                     )
                     if (updated == 0) {
@@ -200,7 +204,7 @@ class RecordsDataSourceImpl @Inject internal constructor(
                     Timber.e(e)
                     // Step 2 failed — roll back the file rename.
                     try {
-                        fileDataSource.renameFile(renamed.absolutePath, record.name)
+                        rename(renamed, record.name)
                     } catch (re: Exception) {
                         Timber.e(re, "Failed to rollback file rename after DB update failure")
                     }
@@ -223,6 +227,12 @@ class RecordsDataSourceImpl @Inject internal constructor(
             val record = getRecord(recordId)
             if (record != null) {
                 val truncated = description.take(RECORD_DESCRIPTION_MAX_LENGTH)
+                if (record.path.isContentPath()) {
+                    val size = if (record.format.equals("3gp", ignoreCase = true)) record.size else {
+                        fileDataSource.updateDocumentComment(record.path, if (writeToFile) truncated else "")
+                    }
+                    return updateRecord(record.copy(description = truncated, size = size))
+                }
                 val updated = updateRecord(record.copy(description = truncated))
                 if (updated) {
                     if (writeToFile) {
@@ -260,7 +270,7 @@ class RecordsDataSourceImpl @Inject internal constructor(
         fun deleteFile(): Boolean {
             return try {
                 // Drops the frame index too, if the recording was force-killed and never restored.
-                AacFrameIndex.delete(File(record.path))
+                if (!record.path.isContentPath()) AacFrameIndex.delete(File(record.path))
                 fileDataSource.deleteRecordFile(record.path)
             } catch (e: Exception) {
                 Timber.e(e)
@@ -269,6 +279,12 @@ class RecordsDataSourceImpl @Inject internal constructor(
         }
 
         return try {
+            // Keep the trash entry if a provider refuses deletion (e.g. a revoked grant).
+            if (record.path.isContentPath()) {
+                if (!deleteFile()) return false
+                recordDao.deleteRecordById(record.id)
+                return true
+            }
             // Step 1 — delete record from database.
             val isRecordDeleted = try {
                 recordDao.deleteRecordById(record.id)
